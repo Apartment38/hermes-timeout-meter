@@ -137,6 +137,49 @@ const WT_CORE = (() => {
     return minutes + ':' + pad2(seconds);
   }
 
+  /* ----------------------------------------------------------------- clarify timeout */
+
+  /** Plugin-side ceiling for a clarify wait: 24h. Mirrors the cap the host
+   *  already applied to its local `timeoutSec` setting. */
+  const MAX_TIMEOUT_SEC = 86400;
+
+  /**
+   * Normalise a clarify timeout in seconds: a finite number becomes an int
+   * clamped to [0, MAX_TIMEOUT_SEC], and any `<= 0` (Hermes' "unlimited")
+   * becomes 0. Anything non-numeric -> null (caller decides the fallback).
+   */
+  function normalizeTimeoutSec(value) {
+    var n = Number(value);
+    if (!Number.isFinite(n)) return null;
+    if (n <= 0) return 0;
+    return Math.min(MAX_TIMEOUT_SEC, Math.trunc(n));
+  }
+
+  /**
+   * The effective `agent.clarify_timeout` in a config bag, mirroring
+   * `approval.clarify_gateway.resolve_clarify_timeout`: an explicit legacy
+   * `clarify.timeout` wins, else `agent.clarify_timeout`, else the core
+   * default of 90. `<= 0` is unlimited and normalises to 0. Returns null
+   * when the bag cannot know the value: a non-object, or a presentation
+   * projection with no `agent`/`clarify` section at all (the Desktop
+   * owner's `config.get key=full` strips `agent`, so a missing section
+   * there means "not read", never the 90s core default).
+   */
+  function clarifyTimeoutFromConfig(config) {
+    if (!config || typeof config !== 'object') return null;
+    var legacySection = config.clarify && typeof config.clarify === 'object' ? config.clarify : null;
+    var agentSection = config.agent && typeof config.agent === 'object' ? config.agent : null;
+    var legacy = legacySection ? legacySection.timeout : undefined;
+    var agent = agentSection ? agentSection.clarify_timeout : undefined;
+    if ((legacy === undefined || legacy === null) && (agent === undefined || agent === null)) {
+      if (!agentSection && !legacySection) return null;
+      return 90;
+    }
+    var raw = legacy !== undefined && legacy !== null ? legacy : agent;
+    var n = normalizeTimeoutSec(raw);
+    return n === null ? 90 : n;
+  }
+
   /* ---------------------------------------------------------------------- svg */
 
   const INDETERMINATE_DASH_SHARE = 0.3;
@@ -282,10 +325,13 @@ const WT_CORE = (() => {
     TOKENS,
     PRESETS,
     DEFAULT_PRESET,
+    MAX_TIMEOUT_SEC,
     bandIndex,
     slotColor,
     remainingFraction,
     formatClock,
+    normalizeTimeoutSec,
+    clarifyTimeoutFromConfig,
     ringSvg,
     chipText,
     resolveColor
@@ -386,6 +432,20 @@ const WT_UI = (function () {
       if (tokens().indexOf(v) !== -1) return 'var(--ui-' + v + ')';
       if (HEX_RE.test(v)) return v;
       return 'var(--ui-accent)';
+    }
+
+    /**
+     * Allowlisted slot values (token name or #rrggbb) for handing to a child
+     * component: raw settings strings never ride along in element props.
+     */
+    function safeSlotValues(values) {
+      var list = Array.isArray(values) ? values : [];
+      return [0, 1, 2, 3].map(function (i) {
+        var v = str(list[i]);
+        if (tokens().indexOf(v) !== -1) return v;
+        if (HEX_RE.test(v)) return v.toLowerCase();
+        return 'accent';
+      });
     }
 
     /** Four slot values for a settings bag (falls back to the preset, then to tokens). */
@@ -535,6 +595,11 @@ const WT_UI = (function () {
       var slots = slotsOf(settings);
       var names = presetNames();
       var currentPreset = str(settings.preset) || str(CORE.DEFAULT_PRESET) || 'four';
+      var clarifyKnown = !!(props && props.clarifyTimeout != null);
+      var clarifyValue = clarifyKnown
+        ? props.clarifyTimeout
+        : settings && settings.timeoutSec != null ? settings.timeoutSec : 600;
+      var clarifyStatus = props && props.clarifyStatus ? props.clarifyStatus : null;
 
       function commit(next) {
         if (typeof setSettings === 'function') setSettings(next);
@@ -729,9 +794,7 @@ const WT_UI = (function () {
         });
       });
 
-      /* ---- live preview ---- */
-      var previewFraction = 0.62;
-      var previewSvg = ringMarkup(48, 6, previewFraction, rawColorFor(slots, previewFraction), false);
+      /* ---- live preview (animated component, above) ---- */
 
       // The host wires its fake-wait trigger as a `preview` prop; the contract's
       // settings.onTest is honoured too so either wiring works.
@@ -742,7 +805,7 @@ const WT_UI = (function () {
           settings && settings.onTest
         ];
         for (var k = 0; k < sources.length; k += 1) {
-          if (typeof sources[k] === 'function') { sources[k](30); return; }
+          if (typeof sources[k] === 'function') { sources[k](15); return; }
         }
       }
 
@@ -758,46 +821,119 @@ const WT_UI = (function () {
           color: 'var(--ui-text-primary)'
         },
         children: [
+          props && props.previewModel
+            ? jsx(ChatChip, { key: 'active-chip', model: props.previewModel })
+            : null,
           jsx('div', {
             key: 'switches',
             style: { display: 'flex', flexDirection: 'column', gap: '10px' },
             children: [
               switchRow('chatChip', 'Chat chip', 'Chip above the composer'),
+              jsx('button', {
+                key: 'test',
+                type: 'button',
+                'data-wt-test': '15s',
+                onClick: function () { runTest(); },
+                style: buttonStyle(false),
+                children: 'Test 15s wait'
+              }),
               switchRow('sendRing', 'Ring around send', 'Ring drawn on the send button'),
               jsx('div', {
                 key: 'timeout',
-                style: { display: 'flex', alignItems: 'center', gap: '8px' },
+                'data-wt-clarify-section': true,
+                style: { display: 'flex', flexDirection: 'column', gap: '4px' },
                 children: [
-                  jsx('span', {
-                    key: 'l',
-                    style: { fontSize: '12px', color: 'var(--ui-text-secondary)' },
-                    children: 'Fade duration (seconds)'
+                  jsx('div', {
+                    key: 'row',
+                    style: { display: 'flex', alignItems: 'center', gap: '8px' },
+                    children: [
+                      jsx('span', {
+                        key: 'l',
+                        style: { fontSize: '12px', color: 'var(--ui-text-secondary)' },
+                        children: 'Clarify timeout'
+                      }),
+                      jsx('span', {
+                        key: 'v',
+                        'data-wt-clarify-timeout-value': true,
+                        'aria-label': 'Clarify timeout in seconds (agent.clarify_timeout)',
+                        style: {
+                          fontFamily: MONO,
+                          fontSize: '12px',
+                          padding: '3px 8px',
+                          borderRadius: '6px',
+                          border: '1px solid var(--ui-stroke-secondary)',
+                          background: 'var(--ui-bg-elevated)',
+                          color: 'var(--ui-text-primary)'
+                        },
+                        children: String(clarifyValue) + 's'
+                      }),
+                      jsx('span', {
+                        key: 'unit',
+                        style: { fontSize: '11px', color: 'var(--ui-text-tertiary)' },
+                        children: 'agent.clarify_timeout'
+                      })
+                    ]
                   }),
-                  jsx('input', {
-                    key: 'i',
-                    type: 'number',
-                    min: 0,
-                    max: 86400,
-                    step: 30,
-                    'data-wt-timeout': true,
-                    'aria-label': 'Fade duration in seconds',
-                    value: String(settings && settings.timeoutSec != null ? settings.timeoutSec : 600),
-                    onChange: function (ev) {
-                      var raw = ev && ev.target ? ev.target.value : '';
-                      var n = Number(raw);
-                      setSettings({ timeoutSec: Number.isFinite(n) && n >= 0 ? n : 600 });
-                    },
-                    style: {
-                      width: '72px',
-                      font: 'inherit',
-                      fontSize: '12px',
-                      padding: '3px 4px',
-                      borderRadius: '6px',
-                      border: '1px solid var(--ui-stroke-secondary)',
-                      background: 'var(--ui-bg-elevated)',
-                      color: 'var(--ui-text-primary)'
-                    }
-                  })
+                  jsx('span', {
+                    key: 'effective',
+                    'data-wt-clarify-effective': true,
+                    style: { fontSize: '11px', color: 'var(--ui-text-tertiary)' },
+                    children: clarifyKnown
+                      ? 'Read from Hermes config — the ring fades over this span.'
+                      : 'Hermes config value not read yet — using the local fallback of ' + String(clarifyValue) + 's.'
+                  }),
+                  jsx('span', {
+                    key: 'directions',
+                    'data-wt-clarify-directions': true,
+                    style: { fontSize: '11px', color: 'var(--ui-text-tertiary)' },
+                    children: 'To change how long Hermes waits, run yourself: ' +
+                      'hermes config set agent.clarify_timeout <seconds> (0 = wait forever), then Refresh. ' +
+                      'This plugin only reads the value; it never writes Hermes config.'
+                  }),
+                  jsx('div', {
+                    key: 'actions',
+                    style: { display: 'flex', flexWrap: 'wrap', gap: '6px' },
+                    children: [
+                      jsx('button', {
+                        key: 'copy',
+                        type: 'button',
+                        'data-wt-clarify-copy': true,
+                        'aria-label': 'Copy hermes config set command for agent.clarify_timeout',
+                        onClick: function () {
+                          if (props && typeof props.onCopyClarifyCommand === 'function') props.onCopyClarifyCommand();
+                        },
+                        style: buttonStyle(false),
+                        children: 'Copy command'
+                      }),
+                      jsx('button', {
+                        key: 'refresh',
+                        type: 'button',
+                        'data-wt-clarify-refresh': true,
+                        'aria-label': 'Refresh clarify timeout from Hermes config',
+                        onClick: function () {
+                          if (props && typeof props.onRefreshClarifyTimeout === 'function') props.onRefreshClarifyTimeout();
+                        },
+                        style: buttonStyle(false),
+                        children: 'Refresh from Hermes'
+                      })
+                    ]
+                  }),
+                  clarifyStatus && clarifyStatus.message
+                    ? jsx('span', {
+                        key: 'status',
+                        'data-wt-clarify-status': clarifyStatus.state || '',
+                        role: 'status',
+                        style: {
+                          fontSize: '11px',
+                          color: clarifyStatus.state === 'error'
+                            ? 'var(--ui-red)'
+                            : clarifyStatus.state === 'copied' || clarifyStatus.state === 'saved'
+                              ? 'var(--ui-green)'
+                              : 'var(--ui-text-secondary)'
+                        },
+                        children: String(clarifyStatus.message)
+                      })
+                    : null
                 ]
               })
             ]
@@ -828,46 +964,32 @@ const WT_UI = (function () {
                 key: 'h',
                 style: { fontSize: '11px', color: 'var(--ui-text-tertiary)' },
                 children: 'Band colours (remaining time)'
-              })
-            ].concat(slotRows)
-          }),
-          jsx('div', {
-            key: 'preview',
-            'data-wt-preview': true,
-            style: { display: 'flex', alignItems: 'center', gap: '12px', minWidth: 0 },
-            children: [
-              jsx('span', {
-                key: 'ring',
-                'data-wt-ring': true,
-                'aria-hidden': true,
-                style: { flex: '0 0 auto', width: '48px', height: '48px', display: 'inline-block' },
-                dangerouslySetInnerHTML: { __html: previewSvg }
               }),
-              jsx('span', {
-                key: 'cap',
-                style: { fontSize: '11px', color: 'var(--ui-text-secondary)', minWidth: 0 },
-                children: 'Preview — 62% remaining'
-              }),
-              jsx('span', {
-                key: 'capswatch',
-                'aria-hidden': true,
-                style: {
-                  flex: '0 0 auto',
-                  width: '9px',
-                  height: '9px',
-                  borderRadius: '999px',
-                  background: colorCssFor(slots, previewFraction)
-                }
+              jsx('div', {
+                key: 'slots-row',
+                style: { display: 'flex', alignItems: 'center', gap: '14px', minWidth: 0 },
+                children: [
+                  jsx('div', {
+                    key: 'preview',
+                    'data-wt-preview': true,
+                    style: { display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '4px', flex: '0 0 auto' },
+                    children: [
+                      jsx(AnimatedPreview, { key: 'ring', slots: safeSlotValues(slots) }),
+                      jsx('span', {
+                        key: 'cap',
+                        style: { fontSize: '11px', color: 'var(--ui-text-secondary)', whiteSpace: 'nowrap' },
+                        children: 'Preview — 15s loop'
+                      })
+                    ]
+                  }),
+                  jsx('div', {
+                    key: 'pickers',
+                    style: { display: 'flex', flexDirection: 'column', gap: '8px', flex: '1 1 auto', minWidth: 0 },
+                    children: slotRows
+                  })
+                ]
               })
             ]
-          }),
-          jsx('button', {
-            key: 'test',
-            type: 'button',
-            'data-wt-test': '30s',
-            onClick: function () { runTest(); },
-            style: buttonStyle(false),
-            children: 'Test 30s wait'
           })
         ]
       });
@@ -1020,6 +1142,52 @@ const WT_UI = (function () {
           overflow: 'hidden'
         },
         children: children
+      });
+    }
+
+    /* ------------------------------------------------------- animated preview */
+
+    var PREVIEW_LOOP_MS = 15000;
+
+    /**
+     * The settings preview ring, looping over 15s: full at the top of each
+     * loop, empty at the end, band colour following the same fraction math
+     * as a real wait. Self-ticking like SendRing (interval + ref span, phase
+     * from the clock) so SettingsPage stays a pure function and the host
+     * ticker is not needed. First paint is the old static 62% frame.
+     */
+    function AnimatedPreview(props) {
+      var slots = safeSlotValues(props && props.slots);
+      var ref = useRef(null);
+      var liveRef = useRef(null);
+      liveRef.current = { slots: slots };
+
+      useEffect(function () {
+        if (typeof document === 'undefined') return undefined;
+        var alive = true;
+        var lastSvg = '';
+        function tick() {
+          if (!alive) return;
+          var el = ref.current;
+          if (!el) return;
+          var live = liveRef.current || {};
+          var frac = 1 - ((Date.now() % PREVIEW_LOOP_MS) / PREVIEW_LOOP_MS);
+          var svg = ringMarkup(48, 6, frac, rawColorFor(live.slots || slots, frac), false);
+          // Safe: svg comes only from CORE.ringSvg (colour/geometry validated)
+          // via safeSvg, never from raw settings strings — see SendRing.
+          if (svg && svg !== lastSvg) { el.innerHTML = svg; lastSvg = svg; }
+        }
+        tick();
+        var timer = setInterval(tick, 100);
+        return function () { alive = false; clearInterval(timer); };
+      }, []);
+
+      return jsx('span', {
+        ref: ref,
+        'data-wt-ring': true,
+        'aria-hidden': true,
+        style: { flex: '0 0 auto', width: '48px', height: '48px', display: 'inline-block' },
+        dangerouslySetInnerHTML: { __html: ringMarkup(48, 6, 0.62, rawColorFor(slots, 0.62), false) }
       });
     }
 
@@ -1210,6 +1378,7 @@ const WT_UI = (function () {
     return {
       SettingsPage: SettingsPage,
       ChatChip: ChatChip,
+      AnimatedPreview: AnimatedPreview,
       SendRing: SendRing,
       STYLE: STYLE
     };
@@ -1234,9 +1403,12 @@ const WT_HOST = (() => {
     sendRing: true,
     preset: 'four',
     slots: ['accent', 'green', 'yellow', 'red'],
-    // Fade duration for a wait that reports `waiting`. It mirrors
-    // agent.clarify_timeout, which no plugin-facing RPC exposes, so it is a
-    // setting here rather than a value read back from the agent config.
+    // Fade duration for a wait that reports `waiting`. It mirrors the real
+    // deadline, `agent.clarify_timeout`: on start (and on Refresh in the
+    // settings page) the host reads that value back with config.get and
+    // syncs this to it. The plugin never writes Hermes config itself — the
+    // settings page shows the value and the command that changes it. This
+    // constant is only the fallback for when no config read answers.
     timeoutSec: 600,
   };
 
@@ -1244,7 +1416,7 @@ const WT_HOST = (() => {
   const EVENT_TYPES = ['clarify.request', 'approval.request', 'clarify.settled', 'approval.settled'];
   const POLL_MS = 3000;
   const TICK_MS = 120;
-  const PREVIEW_MS = 30000;
+  const PREVIEW_MS = 15000;
 
   function isFn(v) {
     return typeof v === 'function';
@@ -1346,10 +1518,25 @@ const WT_HOST = (() => {
       return cloneSettings(DEFAULT_SETTINGS);
     }
 
-    const store = atom({ wait: null, model: null, settings: storedSettings() });
+    const store = atom({
+      wait: null,
+      model: null,
+      settings: storedSettings(),
+      // The real `agent.clarify_timeout` (seconds) once a config read has
+      // answered, plus the last refresh/copy feedback for the settings page
+      // to report. Both survive publish()/setSettings().
+      clarifyTimeout: null,
+      clarifyStatus: null,
+    });
 
     function readState() {
-      return store.get() || { wait: null, model: null, settings: cloneSettings(DEFAULT_SETTINGS) };
+      return store.get() || {
+        wait: null,
+        model: null,
+        settings: cloneSettings(DEFAULT_SETTINGS),
+        clarifyTimeout: null,
+        clarifyStatus: null,
+      };
     }
 
     function focusedId() {
@@ -1500,7 +1687,13 @@ const WT_HOST = (() => {
       const current = readState();
       const wait = pickActive();
       const model = buildModel(wait, current.settings || DEFAULT_SETTINGS);
-      const next = { wait: wait, model: model, settings: current.settings || DEFAULT_SETTINGS };
+      const next = {
+        wait: wait,
+        model: model,
+        settings: current.settings || DEFAULT_SETTINGS,
+        clarifyTimeout: current.clarifyTimeout != null ? current.clarifyTimeout : null,
+        clarifyStatus: current.clarifyStatus || null,
+      };
       if (current.wait !== next.wait || current.model !== next.model) store.set(next);
       ensureTicker(!!wait);
       return next;
@@ -1767,6 +1960,14 @@ const WT_HOST = (() => {
         setSettings: setSettings,
         preview: previewWait,
         state: s,
+        clarifyTimeout: s && s.clarifyTimeout != null ? s.clarifyTimeout : null,
+        clarifyStatus: (s && s.clarifyStatus) || null,
+        // The live wait model, so the settings page can show the chip itself:
+        // a preview (or a real prompt) started from here has no composer on
+        // screen to paint onto, and would otherwise look like nothing happened.
+        previewModel: s && s.model ? s.model : null,
+        onRefreshClarifyTimeout: refreshClarifyTimeoutFromPage,
+        onCopyClarifyCommand: copyClarifyCommand,
       });
     }
 
@@ -1797,11 +1998,193 @@ const WT_HOST = (() => {
     function setSettings(patch) {
       const next = normalizeSettings(patch);
       const current = readState();
-      store.set({ wait: current.wait, model: current.model, settings: next });
+      store.set({
+        wait: current.wait,
+        model: current.model,
+        settings: next,
+        clarifyTimeout: current.clarifyTimeout != null ? current.clarifyTimeout : null,
+        clarifyStatus: current.clarifyStatus || null,
+      });
       persistSettings(next);
       reconcile();
       publish();
       return next;
+    }
+
+    /* ---------------------------------------------------------- clarify timeout
+     * The real deadline is `agent.clarify_timeout` in Hermes config. The
+     * plugin's own `timeoutSec` is only its fade for poll-derived gates, so
+     * the two must agree or the ring empties before (or after) the question
+     * actually times out. This plugin only READS the value: a dedicated
+     * config.get key when the core offers one, falling back to the
+     * effective config from key=full on older cores. It never writes
+     * Hermes config — the settings page displays the value and the exact
+     * `hermes config set` command for the user to run themselves, with
+     * copy/refresh buttons. */
+
+    function normalizeClarifyTimeout(value) {
+      if (isFn(core.normalizeTimeoutSec)) return core.normalizeTimeoutSec(value);
+      const n = Number(value);
+      if (!Number.isFinite(n)) return null;
+      if (n <= 0) return 0;
+      return Math.min(86400, Math.trunc(n));
+    }
+
+    function extractClarifyTimeout(cfg) {
+      if (isFn(core.clarifyTimeoutFromConfig)) return core.clarifyTimeoutFromConfig(cfg);
+      if (!cfg || typeof cfg !== 'object') return null;
+      const legacySection = cfg.clarify && typeof cfg.clarify === 'object' ? cfg.clarify : null;
+      const agentSection = cfg.agent && typeof cfg.agent === 'object' ? cfg.agent : null;
+      const legacy = legacySection ? legacySection.timeout : undefined;
+      const agent = agentSection ? agentSection.clarify_timeout : undefined;
+      if ((legacy === undefined || legacy === null) && (agent === undefined || agent === null)) {
+        return agentSection || legacySection ? 90 : null;
+      }
+      const n = normalizeClarifyTimeout(legacy != null ? legacy : agent);
+      return n === null ? 90 : n;
+    }
+
+    function commitClarifyTimeout(n, status) {
+      const current = readState();
+      const settings = normalizeSettings({ timeoutSec: n });
+      store.set({
+        wait: current.wait,
+        model: current.model,
+        settings: settings,
+        clarifyTimeout: n,
+        clarifyStatus: status || null,
+      });
+      persistSettings(settings);
+      reconcile();
+      publish();
+      return settings;
+    }
+
+    function refreshClarifyTimeout() {
+      if (disposed) return Promise.resolve(null);
+      // Preferred source: this plugin's own backend route
+      // (dashboard/plugin_api.py, GET /clarify-timeout) — the only door that
+      // serves the real value on stock Desktop, whose canonical owner
+      // projects config.get down to presentation keys and refuses unknown
+      // ones. Absent backend (standalone install, older host) it errors or
+      // answers nothing usable and we fall through to config.get below.
+      const fromBackend = () => {
+        if (!ctx || !isFn(ctx.rest)) return Promise.resolve(null);
+        let req;
+        try {
+          req = ctx.rest('/clarify-timeout', { timeoutMs: 5000 });
+        } catch (err) {
+          return Promise.resolve(null);
+        }
+        return Promise.resolve(req)
+          .then((res) => {
+            if (disposed || !res || res.error) return null;
+            const raw = res.value;
+            if (raw === null || raw === undefined || raw === '') return null;
+            const n = normalizeClarifyTimeout(raw);
+            if (n === null) return null;
+            commitClarifyTimeout(n, readState().clarifyStatus);
+            return n;
+          })
+          .catch(() => null);
+      };
+      const fromConfigRpc = () => {
+        if (!isFn(host.request)) return Promise.resolve(null);
+        const fromFull = () => Promise.resolve()
+          .then(() => host.request('config.get', { key: 'full' }))
+          .then((full) => {
+            if (disposed) return null;
+            const n = extractClarifyTimeout(full && full.config);
+            if (n === null) return null;
+            commitClarifyTimeout(n, readState().clarifyStatus);
+            return n;
+          })
+          .catch(() => null);
+        let first;
+        try {
+          first = host.request('config.get', { key: 'clarify_timeout' });
+        } catch (err) {
+          first = Promise.reject(err);
+        }
+        return Promise.resolve(first)
+          .then((res) => {
+            if (disposed) return null;
+            const raw = res && res.value;
+            const n = raw === null || raw === undefined || raw === '' ? null : normalizeClarifyTimeout(raw);
+            if (n !== null) {
+              commitClarifyTimeout(n, readState().clarifyStatus);
+              return n;
+            }
+            return fromFull();
+          })
+          .catch(() => fromFull());
+      };
+      return fromBackend().then((n) => {
+        if (n !== null || disposed) return n;
+        return fromConfigRpc();
+      });
+    }
+
+    function setClarifyStatus(status) {
+      if (disposed) return readState();
+      const current = readState();
+      store.set({
+        wait: current.wait,
+        model: current.model,
+        settings: current.settings,
+        clarifyTimeout: current.clarifyTimeout != null ? current.clarifyTimeout : null,
+        clarifyStatus: status || null,
+      });
+      return readState();
+    }
+
+    function refreshClarifyTimeoutFromPage() {
+      return refreshClarifyTimeout().then((n) => {
+        if (disposed) return n;
+        if (n === null) {
+          const fallback = (readState().settings || DEFAULT_SETTINGS).timeoutSec;
+          setClarifyStatus({
+            state: 'error',
+            message: 'Could not read Hermes config yet — still using the local fallback of ' + fallback + 's.',
+          });
+        } else {
+          setClarifyStatus({
+            state: 'copied',
+            message: 'Updated from Hermes config: agent.clarify_timeout = ' + n + 's.',
+          });
+        }
+        return n;
+      });
+    }
+
+    function copyClarifyCommand() {
+      const current = readState();
+      const known = current.clarifyTimeout != null ? current.clarifyTimeout : null;
+      const n = known !== null ? known : (current.settings ? current.settings.timeoutSec : DEFAULT_SETTINGS.timeoutSec);
+      const command = 'hermes config set agent.clarify_timeout ' + n;
+      const os = ctx && ctx.os ? ctx.os : null;
+      if (!os || !isFn(os.writeClipboard)) {
+        setClarifyStatus({
+          state: 'error',
+          message: 'Copy is not available here. Run yourself: ' + command,
+        });
+        return Promise.resolve(false);
+      }
+      return Promise.resolve()
+        .then(() => os.writeClipboard(command))
+        .then((ok) => {
+          if (disposed) return !!ok;
+          setClarifyStatus(ok
+            ? { state: 'copied', message: 'Copied: ' + command }
+            : { state: 'error', message: 'Copy failed. Run yourself: ' + command });
+          return !!ok;
+        })
+        .catch(() => {
+          if (!disposed) {
+            setClarifyStatus({ state: 'error', message: 'Copy failed. Run yourself: ' + command });
+          }
+          return false;
+        });
     }
 
     function toggleFlag(flag) {
@@ -1868,8 +2251,8 @@ const WT_HOST = (() => {
       ));
       mount('cmd-preview', 'preview', paletteCommand(
         'preview',
-        'Hermes Timeout Meter: preview a 30s wait',
-        () => previewWait(30)
+        'Hermes Timeout Meter: preview a 15s wait',
+        () => previewWait(15)
       ));
     }
 
@@ -1882,6 +2265,9 @@ const WT_HOST = (() => {
       reconcile();
       startPoll();
       publish();
+      // Sync the fade to the real deadline once the config read answers;
+      // until then the stored timeoutSec fallback stands.
+      refreshClarifyTimeout();
       return api;
     }
 
@@ -1921,6 +2307,8 @@ const WT_HOST = (() => {
       start: start,
       stop: stop,
       setSettings: setSettings,
+      copyClarifyCommand: copyClarifyCommand,
+      refreshClarifyTimeout: refreshClarifyTimeout,
       settings: () => readState().settings,
       preview: previewWait,
       __test: {
@@ -1928,6 +2316,11 @@ const WT_HOST = (() => {
         wait: () => readState().wait,
         model: () => readState().model,
         settings: () => readState().settings,
+        clarifyTimeout: () => readState().clarifyTimeout,
+        clarifyStatus: () => readState().clarifyStatus,
+        copyClarifyCommand: copyClarifyCommand,
+        refreshClarifyTimeout: refreshClarifyTimeout,
+        refreshClarifyTimeoutFromPage: refreshClarifyTimeoutFromPage,
         emit: handleEvent,
         tick: onTick,
         poll: pollOnce,

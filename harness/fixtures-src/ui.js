@@ -40,7 +40,7 @@ const WT_UI = (() => {
             key: 'preview',
             type: 'button',
             onClick: () => (props && props.preview ? props.preview(30) : null),
-            children: 'Test 30s wait',
+            children: 'Test 15s wait',
           }),
         ],
       });

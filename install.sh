@@ -28,6 +28,16 @@ if [[ "${1:-}" == "--dry" ]]; then
   exit 0
 fi
 
+# Linked dev package (~/.hermes/plugins/<id> -> this checkout): the app watches
+# desktop/plugin.js here and syncs its own copy, and the backend half loads
+# from the package folder — nothing to copy by hand.
+if [[ -L "$PKG" ]]; then
+  echo "linked package detected: $PKG -> $(readlink -f "$PKG")"
+  echo "built $(stat -c%s desktop/plugin.js) bytes; the app syncs the desktop copy itself."
+  echo "backend route still needs: hermes plugins enable hermes-timeout-meter, then restart the Desktop app once."
+  exit 0
+fi
+
 # A package install owns ~/.hermes/plugins/hermes-timeout-meter and is where upstream
 # updates land. Writing a hand-built bundle into the desktop copy used to shadow
 # it silently: the two files drifted, Electron stopped recognising its own copy,
@@ -48,3 +58,4 @@ fi
 mkdir -p "$DEST"
 install -m 0644 desktop/plugin.js "$DEST/plugin.js"
 echo "installed: $DEST/plugin.js ($(stat -c%s "$DEST/plugin.js") bytes)"
+echo "note: standalone install has no backend half; the Clarify timeout row falls back to config.get reads."

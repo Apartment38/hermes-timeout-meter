@@ -93,6 +93,20 @@ const WT_UI = (function () {
       return 'var(--ui-accent)';
     }
 
+    /**
+     * Allowlisted slot values (token name or #rrggbb) for handing to a child
+     * component: raw settings strings never ride along in element props.
+     */
+    function safeSlotValues(values) {
+      var list = Array.isArray(values) ? values : [];
+      return [0, 1, 2, 3].map(function (i) {
+        var v = str(list[i]);
+        if (tokens().indexOf(v) !== -1) return v;
+        if (HEX_RE.test(v)) return v.toLowerCase();
+        return 'accent';
+      });
+    }
+
     /** Four slot values for a settings bag (falls back to the preset, then to tokens). */
     function slotsOf(source) {
       var s = source || {};
@@ -240,6 +254,11 @@ const WT_UI = (function () {
       var slots = slotsOf(settings);
       var names = presetNames();
       var currentPreset = str(settings.preset) || str(CORE.DEFAULT_PRESET) || 'four';
+      var clarifyKnown = !!(props && props.clarifyTimeout != null);
+      var clarifyValue = clarifyKnown
+        ? props.clarifyTimeout
+        : settings && settings.timeoutSec != null ? settings.timeoutSec : 600;
+      var clarifyStatus = props && props.clarifyStatus ? props.clarifyStatus : null;
 
       function commit(next) {
         if (typeof setSettings === 'function') setSettings(next);
@@ -434,9 +453,7 @@ const WT_UI = (function () {
         });
       });
 
-      /* ---- live preview ---- */
-      var previewFraction = 0.62;
-      var previewSvg = ringMarkup(48, 6, previewFraction, rawColorFor(slots, previewFraction), false);
+      /* ---- live preview (animated component, above) ---- */
 
       // The host wires its fake-wait trigger as a `preview` prop; the contract's
       // settings.onTest is honoured too so either wiring works.
@@ -447,7 +464,7 @@ const WT_UI = (function () {
           settings && settings.onTest
         ];
         for (var k = 0; k < sources.length; k += 1) {
-          if (typeof sources[k] === 'function') { sources[k](30); return; }
+          if (typeof sources[k] === 'function') { sources[k](15); return; }
         }
       }
 
@@ -463,46 +480,119 @@ const WT_UI = (function () {
           color: 'var(--ui-text-primary)'
         },
         children: [
+          props && props.previewModel
+            ? jsx(ChatChip, { key: 'active-chip', model: props.previewModel })
+            : null,
           jsx('div', {
             key: 'switches',
             style: { display: 'flex', flexDirection: 'column', gap: '10px' },
             children: [
               switchRow('chatChip', 'Chat chip', 'Chip above the composer'),
+              jsx('button', {
+                key: 'test',
+                type: 'button',
+                'data-wt-test': '15s',
+                onClick: function () { runTest(); },
+                style: buttonStyle(false),
+                children: 'Test 15s wait'
+              }),
               switchRow('sendRing', 'Ring around send', 'Ring drawn on the send button'),
               jsx('div', {
                 key: 'timeout',
-                style: { display: 'flex', alignItems: 'center', gap: '8px' },
+                'data-wt-clarify-section': true,
+                style: { display: 'flex', flexDirection: 'column', gap: '4px' },
                 children: [
-                  jsx('span', {
-                    key: 'l',
-                    style: { fontSize: '12px', color: 'var(--ui-text-secondary)' },
-                    children: 'Fade duration (seconds)'
+                  jsx('div', {
+                    key: 'row',
+                    style: { display: 'flex', alignItems: 'center', gap: '8px' },
+                    children: [
+                      jsx('span', {
+                        key: 'l',
+                        style: { fontSize: '12px', color: 'var(--ui-text-secondary)' },
+                        children: 'Clarify timeout'
+                      }),
+                      jsx('span', {
+                        key: 'v',
+                        'data-wt-clarify-timeout-value': true,
+                        'aria-label': 'Clarify timeout in seconds (agent.clarify_timeout)',
+                        style: {
+                          fontFamily: MONO,
+                          fontSize: '12px',
+                          padding: '3px 8px',
+                          borderRadius: '6px',
+                          border: '1px solid var(--ui-stroke-secondary)',
+                          background: 'var(--ui-bg-elevated)',
+                          color: 'var(--ui-text-primary)'
+                        },
+                        children: String(clarifyValue) + 's'
+                      }),
+                      jsx('span', {
+                        key: 'unit',
+                        style: { fontSize: '11px', color: 'var(--ui-text-tertiary)' },
+                        children: 'agent.clarify_timeout'
+                      })
+                    ]
                   }),
-                  jsx('input', {
-                    key: 'i',
-                    type: 'number',
-                    min: 0,
-                    max: 86400,
-                    step: 30,
-                    'data-wt-timeout': true,
-                    'aria-label': 'Fade duration in seconds',
-                    value: String(settings && settings.timeoutSec != null ? settings.timeoutSec : 600),
-                    onChange: function (ev) {
-                      var raw = ev && ev.target ? ev.target.value : '';
-                      var n = Number(raw);
-                      setSettings({ timeoutSec: Number.isFinite(n) && n >= 0 ? n : 600 });
-                    },
-                    style: {
-                      width: '72px',
-                      font: 'inherit',
-                      fontSize: '12px',
-                      padding: '3px 4px',
-                      borderRadius: '6px',
-                      border: '1px solid var(--ui-stroke-secondary)',
-                      background: 'var(--ui-bg-elevated)',
-                      color: 'var(--ui-text-primary)'
-                    }
-                  })
+                  jsx('span', {
+                    key: 'effective',
+                    'data-wt-clarify-effective': true,
+                    style: { fontSize: '11px', color: 'var(--ui-text-tertiary)' },
+                    children: clarifyKnown
+                      ? 'Read from Hermes config — the ring fades over this span.'
+                      : 'Hermes config value not read yet — using the local fallback of ' + String(clarifyValue) + 's.'
+                  }),
+                  jsx('span', {
+                    key: 'directions',
+                    'data-wt-clarify-directions': true,
+                    style: { fontSize: '11px', color: 'var(--ui-text-tertiary)' },
+                    children: 'To change how long Hermes waits, run yourself: ' +
+                      'hermes config set agent.clarify_timeout <seconds> (0 = wait forever), then Refresh. ' +
+                      'This plugin only reads the value; it never writes Hermes config.'
+                  }),
+                  jsx('div', {
+                    key: 'actions',
+                    style: { display: 'flex', flexWrap: 'wrap', gap: '6px' },
+                    children: [
+                      jsx('button', {
+                        key: 'copy',
+                        type: 'button',
+                        'data-wt-clarify-copy': true,
+                        'aria-label': 'Copy hermes config set command for agent.clarify_timeout',
+                        onClick: function () {
+                          if (props && typeof props.onCopyClarifyCommand === 'function') props.onCopyClarifyCommand();
+                        },
+                        style: buttonStyle(false),
+                        children: 'Copy command'
+                      }),
+                      jsx('button', {
+                        key: 'refresh',
+                        type: 'button',
+                        'data-wt-clarify-refresh': true,
+                        'aria-label': 'Refresh clarify timeout from Hermes config',
+                        onClick: function () {
+                          if (props && typeof props.onRefreshClarifyTimeout === 'function') props.onRefreshClarifyTimeout();
+                        },
+                        style: buttonStyle(false),
+                        children: 'Refresh from Hermes'
+                      })
+                    ]
+                  }),
+                  clarifyStatus && clarifyStatus.message
+                    ? jsx('span', {
+                        key: 'status',
+                        'data-wt-clarify-status': clarifyStatus.state || '',
+                        role: 'status',
+                        style: {
+                          fontSize: '11px',
+                          color: clarifyStatus.state === 'error'
+                            ? 'var(--ui-red)'
+                            : clarifyStatus.state === 'copied' || clarifyStatus.state === 'saved'
+                              ? 'var(--ui-green)'
+                              : 'var(--ui-text-secondary)'
+                        },
+                        children: String(clarifyStatus.message)
+                      })
+                    : null
                 ]
               })
             ]
@@ -533,46 +623,32 @@ const WT_UI = (function () {
                 key: 'h',
                 style: { fontSize: '11px', color: 'var(--ui-text-tertiary)' },
                 children: 'Band colours (remaining time)'
-              })
-            ].concat(slotRows)
-          }),
-          jsx('div', {
-            key: 'preview',
-            'data-wt-preview': true,
-            style: { display: 'flex', alignItems: 'center', gap: '12px', minWidth: 0 },
-            children: [
-              jsx('span', {
-                key: 'ring',
-                'data-wt-ring': true,
-                'aria-hidden': true,
-                style: { flex: '0 0 auto', width: '48px', height: '48px', display: 'inline-block' },
-                dangerouslySetInnerHTML: { __html: previewSvg }
               }),
-              jsx('span', {
-                key: 'cap',
-                style: { fontSize: '11px', color: 'var(--ui-text-secondary)', minWidth: 0 },
-                children: 'Preview — 62% remaining'
-              }),
-              jsx('span', {
-                key: 'capswatch',
-                'aria-hidden': true,
-                style: {
-                  flex: '0 0 auto',
-                  width: '9px',
-                  height: '9px',
-                  borderRadius: '999px',
-                  background: colorCssFor(slots, previewFraction)
-                }
+              jsx('div', {
+                key: 'slots-row',
+                style: { display: 'flex', alignItems: 'center', gap: '14px', minWidth: 0 },
+                children: [
+                  jsx('div', {
+                    key: 'preview',
+                    'data-wt-preview': true,
+                    style: { display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '4px', flex: '0 0 auto' },
+                    children: [
+                      jsx(AnimatedPreview, { key: 'ring', slots: safeSlotValues(slots) }),
+                      jsx('span', {
+                        key: 'cap',
+                        style: { fontSize: '11px', color: 'var(--ui-text-secondary)', whiteSpace: 'nowrap' },
+                        children: 'Preview — 15s loop'
+                      })
+                    ]
+                  }),
+                  jsx('div', {
+                    key: 'pickers',
+                    style: { display: 'flex', flexDirection: 'column', gap: '8px', flex: '1 1 auto', minWidth: 0 },
+                    children: slotRows
+                  })
+                ]
               })
             ]
-          }),
-          jsx('button', {
-            key: 'test',
-            type: 'button',
-            'data-wt-test': '30s',
-            onClick: function () { runTest(); },
-            style: buttonStyle(false),
-            children: 'Test 30s wait'
           })
         ]
       });
@@ -725,6 +801,52 @@ const WT_UI = (function () {
           overflow: 'hidden'
         },
         children: children
+      });
+    }
+
+    /* ------------------------------------------------------- animated preview */
+
+    var PREVIEW_LOOP_MS = 15000;
+
+    /**
+     * The settings preview ring, looping over 15s: full at the top of each
+     * loop, empty at the end, band colour following the same fraction math
+     * as a real wait. Self-ticking like SendRing (interval + ref span, phase
+     * from the clock) so SettingsPage stays a pure function and the host
+     * ticker is not needed. First paint is the old static 62% frame.
+     */
+    function AnimatedPreview(props) {
+      var slots = safeSlotValues(props && props.slots);
+      var ref = useRef(null);
+      var liveRef = useRef(null);
+      liveRef.current = { slots: slots };
+
+      useEffect(function () {
+        if (typeof document === 'undefined') return undefined;
+        var alive = true;
+        var lastSvg = '';
+        function tick() {
+          if (!alive) return;
+          var el = ref.current;
+          if (!el) return;
+          var live = liveRef.current || {};
+          var frac = 1 - ((Date.now() % PREVIEW_LOOP_MS) / PREVIEW_LOOP_MS);
+          var svg = ringMarkup(48, 6, frac, rawColorFor(live.slots || slots, frac), false);
+          // Safe: svg comes only from CORE.ringSvg (colour/geometry validated)
+          // via safeSvg, never from raw settings strings — see SendRing.
+          if (svg && svg !== lastSvg) { el.innerHTML = svg; lastSvg = svg; }
+        }
+        tick();
+        var timer = setInterval(tick, 100);
+        return function () { alive = false; clearInterval(timer); };
+      }, []);
+
+      return jsx('span', {
+        ref: ref,
+        'data-wt-ring': true,
+        'aria-hidden': true,
+        style: { flex: '0 0 auto', width: '48px', height: '48px', display: 'inline-block' },
+        dangerouslySetInnerHTML: { __html: ringMarkup(48, 6, 0.62, rawColorFor(slots, 0.62), false) }
       });
     }
 
@@ -915,6 +1037,7 @@ const WT_UI = (function () {
     return {
       SettingsPage: SettingsPage,
       ChatChip: ChatChip,
+      AnimatedPreview: AnimatedPreview,
       SendRing: SendRing,
       STYLE: STYLE
     };

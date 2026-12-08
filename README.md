@@ -69,6 +69,12 @@ a package's Desktop half ships opt-in, so enable it once in **Capabilities ▸ P
 After that the composer picks it up. If it does not, `⌘K` → **Reload desktop plugins**
 forces a rescan.
 
+The package also carries a read-only backend (`dashboard/plugin_api.py`) serving the
+clarify timeout to the settings page (see “What it touches”). It is mounted only while
+this plugin is in `plugins.enabled`, and the gateway imports it once at startup — so
+after enabling (or updating) the backend, restart the Desktop app / gateway once for
+the **Clarify timeout** row to read the real value on stock Desktop.
+
 ### Updating
 
 ```bash
@@ -85,6 +91,19 @@ auto-update` shows or sets unattended updates.
 ```bash
 ./install.sh          # build and install as a standalone desktop plugin
 ./install.sh --dry    # build only
+```
+
+The standalone install is JavaScript-only: there is no backend half in
+`desktop-plugins/`, so the Clarify timeout row falls back to the `config.get` reads
+(real value on a standalone `hermes serve`, honest local fallback on stock Desktop).
+For the backend route, develop from a linked package checkout instead:
+
+```bash
+ln -s "$PWD" ~/.hermes/plugins/hermes-timeout-meter   # remove any standalone copy first
+hermes plugins enable hermes-timeout-meter
+# then restart the Desktop app once (backend imports at gateway startup),
+# and enable the Desktop half in Capabilities ▸ Plugins if asked
+./install.sh          # detects the link: builds, then leaves syncing to the app
 ```
 
 This concatenates `src/` into `desktop/plugin.js` and copies it to
@@ -111,6 +130,20 @@ Worth knowing before installing, in the terms the catalog asks plugins to disclo
   while a chat is focused, it calls `session.active_list` to learn whether that chat's
   turn is waiting on you. This is a local call to the Hermes backend the app is already
   talking to; nothing leaves the machine and no third-party service is contacted.
+- **Reads the clarify timeout from Hermes config, and never writes it.** On start (and
+  when you click **Refresh from Hermes** in its settings page) it resolves
+  `agent.clarify_timeout` — preferably through its own tiny backend route
+  (`GET /api/plugins/hermes-timeout-meter/clarify-timeout`, `dashboard/plugin_api.py`),
+  which reads the effective config server-side in the gateway process and returns
+  only that one integer; otherwise via `config.get` (a dedicated `clarify_timeout`
+  key when the core offers one, else the effective config `key=full`, from which only
+  that value and the legacy `clarify.timeout` are used and the rest discarded).
+  The backend is mounted only when this plugin is enabled in `plugins.enabled`, and
+  it is read-only: no config writes from anywhere in the plugin. The ring's fade is
+  synced to the real deadline. Changing the value is left to you:
+  the settings page shows `hermes config set agent.clarify_timeout <seconds>` and a
+  **Copy command** button that copies that command to your clipboard; the plugin
+  itself issues no `config.set` and modifies no Hermes configuration.
 - **Listens to two gateway events** (`clarify.request`, `approval.request`) and their
   settled counterparts, to get the deadline and the prompt text.
 - **Measures the composer's send button** to position the ring around it: one bounding-box
@@ -125,13 +158,17 @@ Worth knowing before installing, in the terms the catalog asks plugins to disclo
 ## Using it
 
 Controls live in **Settings → Plugins → Hermes Timeout Meter**: two enable switches, the preset
-row, the four colour slots, a live preview ring and a test button. The same actions
+row, the four colour slots, a live preview ring and a test button. The settings page also
+shows the **Clarify timeout** Hermes is actually using (`agent.clarify_timeout`, read live
+from config) with the command to change it yourself plus **Copy command** and
+**Refresh from Hermes** buttons — the plugin displays and follows the value; it never
+changes Hermes config. The same actions
 are reachable from the command palette, which matters most while a prompt is actually
 blocking the composer:
 
 - `Hermes Timeout Meter: toggle chat chip`
 - `Hermes Timeout Meter: toggle send ring`
-- `Hermes Timeout Meter: preview a 30s wait`
+- `Hermes Timeout Meter: preview a 15s wait`
 
 The preview command is the fastest way to see the timer without waiting for a real
 prompt.
@@ -149,6 +186,11 @@ Settings persist per profile through the plugin's own storage namespace. Default
 }
 ```
 
+`timeoutSec` is the ring's local fade duration. When a config read answers, it is
+overwritten with the real `agent.clarify_timeout` (and persisted), so on a normal
+install the stored value simply mirrors Hermes config; 600 only stands in when no
+config read has answered.
+
 ## When it counts as waiting
 
 The plugin combines two signals, because not every prompt kind reaches the renderer
@@ -165,7 +207,8 @@ the only state an approval ever reports, so the spin is how approvals surface: m
 2026-12-02, nineteen samples 400 ms apart during a held approval all returned `working`,
 and no `approval.request` event was published. The same measurement found no
 `clarify.request` while a clarify was open, which is why the gate's deadline comes from
-`timeoutSec` rather than from the prompt.
+`timeoutSec` — synced from the real `agent.clarify_timeout` by a config read — rather
+than from the prompt.
 
 A `clarify.request` or `approval.request` event, if one is ever published, still wins: it
 carries the real `timeout_s`, and the matched settled event clears the wait immediately. A
@@ -183,6 +226,7 @@ a timer over the chat you are reading.
 
 ```
 plugin.yaml    manifest: name, version, requires_hermes, license (catalog entry point)
+dashboard/     plugin_api.py: read-only GET /clarify-timeout backend route (+ its tests)
 desktop/
   plugin.js    the built bundle the Desktop renderer loads
 src/core.js    pure logic: bands, presets, colour allowlist, SVG, clock formatting
@@ -201,8 +245,9 @@ one plain ESM file that may import only `@hermes/plugin-sdk`, `react` and
 syntax in the bundle would be a parse error.
 
 ```bash
-node --test src/*.test.mjs          # 45 tests: logic, components
-node --test harness/integration.test.mjs   # 12 tests: register(), events, toggles
+node --test src/*.test.mjs          # 50 tests: logic, components
+node --test harness/integration.test.mjs   # 19 tests: register(), events, toggles
+python3 -m unittest discover -s dashboard -p 'test_*.py'   # 8 tests: backend route
 node scripts/preview.mjs            # writes preview.html
 ```
 
@@ -215,7 +260,7 @@ Both suites run on Node's built-in test runner with no dependencies.
 | `rect.height + 6` | `src/ui.js`, `SendRing` | Ring diameter relative to the button, so 3px of clearance on each side |
 | `TICK_MS = 250` | `src/host.js` | How often the model is recomputed while a wait is active |
 | `POLL_MS = 3000` | `src/host.js` | Fallback poll interval for prompts that publish no event |
-| `PREVIEW_MS = 30000` | `src/host.js` | Length of the simulated wait |
+| `PREVIEW_MS = 15000` | `src/host.js` | Length of the simulated wait (the settings preview ring loops over the same 15s, `PREVIEW_LOOP_MS` in `src/ui.js`) |
 
 The ticker runs only while a wait exists, and every timer and event listener is
 registered through the plugin context where the host provides one, so unloading the
@@ -233,9 +278,19 @@ plugin leaves nothing running.
 - **An approval looks like any other busy turn.** Approvals report `status: "working"` and
   publish no event, so the rings spin under **Working** exactly as they do while the agent
   is thinking or running a tool. Nothing distinguishes the two.
-- **The gate's fade uses the configured duration, not the prompt's own deadline.** No
-  plugin-facing RPC exposes `agent.clarify_timeout`, so `timeoutSec` (default 600 s) stands
-  in for it. Change it in Settings if the agent value differs.
+- **The gate's fade uses the clarify timeout, not the prompt's own deadline.** The
+  plugin resolves `agent.clarify_timeout` — preferably through its own read-only
+  backend route, otherwise by `config.get` — and paces the fade to it, but
+  deliberately never writes that setting: the settings page shows the value and the
+  `hermes config set` command for you to run yourself. If no read answers, the local
+  `timeoutSec` fallback (600 s) stands in, and the settings page says so.
+- **Future work: a core read seam could replace the backend.** The backend route
+  exists because stock Desktop's canonical owner projects `config.get key=full` to
+  presentation keys and refuses unknown ones, so no plugin-facing RPC serves this
+  value there. If Hermes grows a dedicated read-only `clarify_timeout` getter (in
+  both the canonical owner and standalone registries, like `daybreak`), the plugin
+  already tries that key as a fallback — the backend route could then be dropped
+  and this plugin would need no server half at all.
 - **One timer at a time.** Only the focused chat's wait is drawn. A prompt in another
   chat still shows in the sidebar's own status dot, and the timer follows you when you
   switch to that chat.

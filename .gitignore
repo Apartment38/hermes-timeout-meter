@@ -3,3 +3,6 @@ preview.html
 
 # Harness scratch bundle (built with --fixtures)
 harness/.build/
+
+# Python bytecode from running the backend tests locally
+__pycache__/

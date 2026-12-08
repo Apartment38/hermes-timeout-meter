@@ -203,7 +203,7 @@ test('SettingsPage: four colour inputs with band labels, token selects and hex b
 
   const test30 = findAll(tree, (n) => isElement(n) && n.props['data-wt-test'] !== undefined);
   assert.equal(test30.length, 1);
-  assert.equal(allText(test30[0]), 'Test 30s wait');
+  assert.equal(allText(test30[0]), 'Test 15s wait');
 });
 
 test('SettingsPage: slot edits and switch toggles write through setSettings', () => {
@@ -228,7 +228,7 @@ test('SettingsPage: slot edits and switch toggles write through setSettings', ()
   assert.equal(calls[2].chatChip, true);
 });
 
-test('SettingsPage: live 48px preview ring and Test 30s wait hook', () => {
+test('SettingsPage: live 48px preview ring and Test 15s wait hook', () => {
   const ui = makeUI();
   let tested = 0;
   const settings = { slots: ['accent', 'green', 'yellow', 'red'], preset: 'four', onTest: () => { tested += 1; } };
@@ -236,10 +236,24 @@ test('SettingsPage: live 48px preview ring and Test 30s wait hook', () => {
 
   const preview = findAll(tree, (n) => isElement(n) && n.props['data-wt-preview'] === true);
   assert.equal(preview.length, 1);
-  const html = preview[0].props.children[0].props.dangerouslySetInnerHTML.__html;
+  const ringEl = preview[0].props.children[0];
+  assert.equal(ringEl.type, ui.AnimatedPreview, 'preview ring is the animated component');
+  const renderedRing = ringEl.type(ringEl.props);
+  const html = renderedRing.props.dangerouslySetInnerHTML.__html;
   assert.ok(html.indexOf('<svg') === 0, 'preview ring is mounted as markup');
   assert.match(html, /data-size="48"/);
-  assert.equal(preview[0].props.children[0].props.style.width, '48px');
+  assert.equal(renderedRing.props.style.width, '48px');
+
+  // The Test button sits directly below the chat-chip toggle.
+  const order = findAll(tree, (n) => isElement(n) && (n.props['data-wt-switch'] !== undefined || n.props['data-wt-test'] !== undefined))
+    .map((n) => (n.props['data-wt-test'] !== undefined ? 'TEST' : n.props['data-wt-switch']));
+  assert.deepEqual(order.slice(0, 3), ['chatChip', 'TEST', 'sendRing']);
+
+  // The animated preview sits to the left of the colour pickers.
+  const serialized = JSON.stringify(tree);
+  const previewAt = serialized.indexOf('data-wt-preview');
+  const pickersAt = serialized.indexOf('data-wt-slot');
+  assert.ok(previewAt !== -1 && pickersAt !== -1 && previewAt < pickersAt, 'preview precedes the colour pickers');
 
   const test30 = findAll(tree, (n) => isElement(n) && n.props['data-wt-test'] !== undefined)[0];
   test30.props.onClick();
@@ -257,12 +271,74 @@ test('SettingsPage: hostile slot value never reaches markup', () => {
   assert.equal(serialized.indexOf('<img'), -1, 'no injected tag survives');
   assert.ok(serialized.indexOf('var(--ui-accent)') !== -1, 'bad value falls back to accent');
 
-  const html = findAll(tree, (n) => isElement(n) && n.props['data-wt-preview'] === true)[0]
-    .props.children[0].props.dangerouslySetInnerHTML.__html;
+  const previewEl = findAll(tree, (n) => isElement(n) && n.props['data-wt-preview'] === true)[0];
+  const ringEl = previewEl.props.children[0];
+  const html = ringEl.type(ringEl.props).props.dangerouslySetInnerHTML.__html;
   assert.equal(html.indexOf('onerror'), -1);
   assert.equal(html.indexOf('<img'), -1);
   // Preview sits at 62% -> band 1 (75-50%) -> the untouched 'green' slot.
   assert.ok(html.indexOf('var(--ui-green)') !== -1);
+});
+
+test('AnimatedPreview loops fraction 1 -> 0 over 15s and stops on cleanup', () => {
+  const refs = [];
+  let effectFn = null;
+  const ui = makeUI({
+    useRef(initial) {
+      const ref = { current: initial === undefined ? null : initial };
+      refs.push(ref);
+      return ref;
+    },
+    useEffect(fn) { effectFn = fn; },
+  });
+
+  const saved = {
+    document: globalThis.document,
+    now: Date.now,
+    setInterval: globalThis.setInterval,
+    clearInterval: globalThis.clearInterval,
+  };
+  let nowMs = 0;
+  let intervalFn = null;
+  let intervalMs = null;
+  try {
+    globalThis.document = {};
+    Date.now = () => nowMs;
+    globalThis.setInterval = (fn, ms) => { intervalFn = fn; intervalMs = ms; return 4242; };
+    globalThis.clearInterval = () => {};
+
+    const el = ui.AnimatedPreview({ slots: ['accent', 'green', 'yellow', 'red'] });
+    const spanRef = el.props.ref;
+    spanRef.current = { innerHTML: '' };
+
+    const cleanup = effectFn();
+    assert.equal(intervalMs, 100);
+    assert.equal(typeof intervalFn, 'function');
+    assert.ok(spanRef.current.innerHTML.indexOf('data-fraction="1"') !== -1, 'loop starts full');
+
+    nowMs = 7500;
+    intervalFn();
+    assert.ok(spanRef.current.innerHTML.indexOf('data-fraction="0.5"') !== -1, 'half-way at 7.5s');
+
+    nowMs = 14997;
+    intervalFn();
+    assert.match(spanRef.current.innerHTML, /data-fraction="0\.000[0-9]/, 'nearly empty at 15s');
+
+    nowMs = 15000;
+    intervalFn();
+    assert.ok(spanRef.current.innerHTML.indexOf('data-fraction="1"') !== -1, 'wraps to full');
+
+    cleanup();
+    const frozen = spanRef.current.innerHTML;
+    nowMs = 22500;
+    intervalFn();
+    assert.equal(spanRef.current.innerHTML, frozen, 'no ticks after cleanup');
+  } finally {
+    globalThis.document = saved.document;
+    Date.now = saved.now;
+    globalThis.setInterval = saved.setInterval;
+    globalThis.clearInterval = saved.clearInterval;
+  }
 });
 
 test('ChatChip: time, truncated detail, tone dot, dismiss', () => {
@@ -351,7 +427,87 @@ test('SettingsPage: Test button drives the host preview hook', () => {
   });
   const test30 = findAll(tree, (n) => isElement(n) && n.props['data-wt-test'] !== undefined)[0];
   test30.props.onClick();
-  assert.deepEqual(seen, [30], 'preview(30) is called');
+  assert.deepEqual(seen, [15], 'preview(15) is called');
+});
+
+test('SettingsPage: clarify timeout shows the Hermes value read-only, with directions and actions', () => {
+  const ui = makeUI();
+  const copies = [];
+  const refreshes = [];
+  const tree = ui.SettingsPage({
+    settings: { slots: ['accent', 'green', 'yellow', 'red'], timeoutSec: 600 },
+    setSettings() {},
+    clarifyTimeout: 900,
+    clarifyStatus: { state: 'copied', message: 'Copied: hermes config set agent.clarify_timeout 900' },
+    onCopyClarifyCommand: () => copies.push(true),
+    onRefreshClarifyTimeout: () => refreshes.push(true),
+  });
+  const value = findAll(tree, (n) => isElement(n) && n.props['data-wt-clarify-timeout-value'] !== undefined)[0];
+  assert.ok(value, 'clarify timeout value renders');
+  assert.equal(value.props.children, '900s', 'the Hermes config value is displayed');
+  assert.equal(value.props['aria-label'], 'Clarify timeout in seconds (agent.clarify_timeout)');
+
+  const labels = findAll(tree, (n) => isElement(n) && n.type === 'span' && n.props.children === 'Clarify timeout');
+  assert.equal(labels.length, 1, 'labelled as the clarify timeout');
+
+  const effective = findAll(tree, (n) => isElement(n) && n.props['data-wt-clarify-effective'] !== undefined)[0];
+  assert.match(effective.props.children, /Read from Hermes config/);
+
+  const directions = findAll(tree, (n) => isElement(n) && n.props['data-wt-clarify-directions'] !== undefined)[0];
+  assert.match(directions.props.children, /hermes config set agent\.clarify_timeout <seconds>/);
+  assert.match(directions.props.children, /only reads the value; it never writes Hermes config/);
+
+  const status = findAll(tree, (n) => isElement(n) && n.props['data-wt-clarify-status'] !== undefined)[0];
+  assert.equal(status.props['data-wt-clarify-status'], 'copied');
+  assert.match(status.props.children, /Copied: hermes config set/);
+
+  const copyBtn = findAll(tree, (n) => isElement(n) && n.props['data-wt-clarify-copy'] !== undefined)[0];
+  copyBtn.props.onClick();
+  assert.deepEqual(copies, [true], 'Copy command asks the host to copy, never to write config');
+
+  const refreshBtn = findAll(tree, (n) => isElement(n) && n.props['data-wt-clarify-refresh'] !== undefined)[0];
+  refreshBtn.props.onClick();
+  assert.deepEqual(refreshes, [true], 'Refresh asks the host to re-read Hermes config');
+});
+
+test('SettingsPage: clarify timeout without a config read shows the local fallback honestly', () => {
+  const ui = makeUI();
+  const tree = ui.SettingsPage({
+    settings: { slots: ['accent', 'green', 'yellow', 'red'], timeoutSec: 600 },
+    setSettings() {},
+  });
+  const value = findAll(tree, (n) => isElement(n) && n.props['data-wt-clarify-timeout-value'] !== undefined)[0];
+  assert.equal(value.props.children, '600s', 'falls back to the stored fade duration');
+  const effective = findAll(tree, (n) => isElement(n) && n.props['data-wt-clarify-effective'] !== undefined)[0];
+  assert.match(effective.props.children, /not read yet.*600s/);
+
+  // No live wait: no chip on the settings page.
+  assert.equal(findAll(tree, (n) => isElement(n) && n.props['data-wt-chip'] !== undefined).length, 0);
+
+  // A live wait (e.g. from the Test button) renders its chip right here, since
+  // the composer is not on screen while Settings is open.
+  const previewModel = {
+    title: 'Waiting on you',
+    detail: 'Preview wait',
+    time: '0:30',
+    fraction: 1,
+    tone: 'ok',
+    color: 'accent',
+    onDismiss() {},
+  };
+  const withWait = ui.SettingsPage({
+    settings: { slots: ['accent', 'green', 'yellow', 'red'], timeoutSec: 600 },
+    setSettings() {},
+    previewModel,
+  });
+  const chipEls = findAll(withWait, (n) => isElement(n) && n.type === ui.ChatChip);
+  assert.equal(chipEls.length, 1, 'the active-wait chip renders on the settings page');
+  assert.equal(chipEls[0].props.model, previewModel);
+  const renderedChip = chipEls[0].type(chipEls[0].props);
+  const chips = findAll(renderedChip, (n) => isElement(n) && n.props['data-wt-chip'] !== undefined);
+  assert.equal(chips.length, 1, 'the chip itself renders with the preview model');
+  const times = findAll(renderedChip, (n) => isElement(n) && n.props['data-wt-time'] !== undefined);
+  assert.equal(times[0].props.children, '0:30');
 });
 
 test('ChatChip: null model renders nothing', () => {

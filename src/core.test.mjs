@@ -468,20 +468,56 @@ test('chipText time never goes negative past the deadline', () => {
 
 /* ------------------------------------------------------------ api surface */
 
+test('normalizeTimeoutSec clamps to [0, 86400] and maps unlimited to 0', () => {
+  assert.equal(CORE.normalizeTimeoutSec(900), 900);
+  assert.equal(CORE.normalizeTimeoutSec('900'), 900);
+  assert.equal(CORE.normalizeTimeoutSec(90.9), 90);
+  assert.equal(CORE.normalizeTimeoutSec(0), 0);
+  assert.equal(CORE.normalizeTimeoutSec(-1), 0, '<= 0 is Hermes unlimited');
+  assert.equal(CORE.normalizeTimeoutSec(999999), 86400);
+  assert.equal(CORE.normalizeTimeoutSec('soon'), null);
+  assert.equal(CORE.normalizeTimeoutSec(undefined), null);
+  assert.equal(CORE.normalizeTimeoutSec(null), 0, 'Number(null) is 0, i.e. unlimited-shaped');
+});
+
+test('clarifyTimeoutFromConfig mirrors the core resolver precedence', () => {
+  assert.equal(CORE.clarifyTimeoutFromConfig({ agent: { clarify_timeout: 900 } }), 900);
+  assert.equal(
+    CORE.clarifyTimeoutFromConfig({ agent: { clarify_timeout: 900 }, clarify: { timeout: 42 } }),
+    42,
+    'explicit legacy clarify.timeout wins over agent.clarify_timeout'
+  );
+  assert.equal(CORE.clarifyTimeoutFromConfig({ agent: { clarify_timeout: 0 } }), 0, '0 = unlimited');
+  assert.equal(CORE.clarifyTimeoutFromConfig({ agent: { clarify_timeout: -5 } }), 0);
+  assert.equal(CORE.clarifyTimeoutFromConfig({ agent: {} }), 90, 'agent section present, key unset: core default');
+  assert.equal(CORE.clarifyTimeoutFromConfig({}), null, 'empty bag: nothing was read');
+  assert.equal(
+    CORE.clarifyTimeoutFromConfig({ display: { skin: 'morrow' }, approvals: { mode: 'off' } }),
+    null,
+    'Desktop owner projection (no agent section) is not-read, never a fabricated 90'
+  );
+  assert.equal(CORE.clarifyTimeoutFromConfig({ agent: { clarify_timeout: 'later' } }), 90, 'non-numeric falls back to the core default');
+  assert.equal(CORE.clarifyTimeoutFromConfig(null), null, 'nothing read');
+  assert.equal(CORE.clarifyTimeoutFromConfig(undefined), null);
+});
+
 test('exported API surface', () => {
   assert.deepEqual(Object.keys(CORE).sort(), [
     'DEFAULT_PRESET',
+    'MAX_TIMEOUT_SEC',
     'PRESETS',
     'TOKENS',
     'bandIndex',
     'chipText',
+    'clarifyTimeoutFromConfig',
     'formatClock',
+    'normalizeTimeoutSec',
     'remainingFraction',
     'resolveColor',
     'ringSvg',
     'slotColor'
   ]);
-  for (const fn of ['bandIndex', 'slotColor', 'remainingFraction', 'formatClock', 'ringSvg', 'chipText', 'resolveColor']) {
+  for (const fn of ['bandIndex', 'slotColor', 'remainingFraction', 'formatClock', 'ringSvg', 'chipText', 'resolveColor', 'normalizeTimeoutSec', 'clarifyTimeoutFromConfig']) {
     assert.equal(typeof CORE[fn], 'function', fn + ' is a function');
   }
 });

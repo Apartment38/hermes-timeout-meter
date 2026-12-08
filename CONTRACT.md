@@ -116,7 +116,12 @@ by clamping to sane bounds. Never interpolate a raw settings string into markup.
   - a preset row in the `SegmentedControl` style, as plain buttons with no imports
   - four color slots, each a token select plus a native `<input type="color">` when a hex is set
   - a live preview ring
-  - a `Test 30s wait` button
+  - a `Test 15s wait` button
+  - the clarify timeout: the real `agent.clarify_timeout` read back from Hermes
+    config (host-supplied via `clarifyTimeout`/`clarifyStatus` props) displayed
+    read-only, with the `hermes config set agent.clarify_timeout <seconds>` command
+    for the user to run themselves plus Copy/Refresh actions. The page never writes
+    Hermes config.
 
   Use plain elements only: `jsx('div', {...})` etc.
 - `ChatChip({ model })` is a chip with a tone dot, `title`, `detail` (truncated), mono `time`, a
@@ -140,7 +145,13 @@ by clamping to sane bounds. Never interpolate a raw settings string into markup.
 `start()`:
 1. Load settings from `ctx.storage.get('settings', DEFAULT_SETTINGS)`.
    `DEFAULT_SETTINGS = { enabled:true, chatChip:true, sendRing:true, preset:'four',
-   slots:['accent','green','yellow','red'] }`.
+   slots:['accent','green','yellow','red'], timeoutSec:600 }`. `timeoutSec` mirrors
+   `agent.clarify_timeout`: after registering, resolve it via the plugin's backend
+   route (`ctx.rest('/clarify-timeout')`, `dashboard/plugin_api.py`) when present,
+   else `config.get` (dedicated `clarify_timeout` key, else `key=full`), and sync
+   `timeoutSec` to it. The host only ever reads that value — it never writes
+   Hermes config. (Future work: a dedicated core `clarify_timeout` getter in both
+   config registries would let the backend route be dropped.)
 2. Build one `atom` holding `{ wait, model, settings }`; a 250 ms interval recomputes `model`
    from `wait` (cheap; stop the interval when no wait is active).
 3. `host.onEvent('clarify.request' | 'approval.request' | 'clarify.settled' | 'approval.settled')`:
@@ -153,7 +164,7 @@ by clamping to sane bounds. Never interpolate a raw settings string into markup.
    `COMPOSER_AREAS.top` mounts `ChatChip` and `COMPOSER_AREAS.actions` mounts `SendRing`,
    `ctx.registerSettingsPage({ id: 'meter', title:'Hermes Timeout Meter', render:… })`,
    two `PALETTE_AREA` commands: `Hermes Timeout Meter: toggle chat chip`, `Hermes Timeout Meter: toggle send ring`,
-   plus `Hermes Timeout Meter: preview a 30s wait` (installs a fake `generic`/deadline wait for 30 s).
+   plus `Hermes Timeout Meter: preview a 15s wait` (installs a fake `generic`/deadline wait for 15 s).
 6. `ctx.onDispose`/`stop()` clears intervals, event disposers, and restores settings.
 
 ## Verification each agent must run

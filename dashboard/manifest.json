@@ -1,0 +1,7 @@
+{
+  "name": "hermes-timeout-meter",
+  "label": "Hermes Timeout Meter",
+  "description": "Animated countdown while the agent is waiting on you. Backend exposes only a read-only clarify-timeout route for its desktop settings page.",
+  "version": "1.2.0",
+  "api": "plugin_api.py"
+}

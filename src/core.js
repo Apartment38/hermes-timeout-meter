@@ -131,6 +131,49 @@ const WT_CORE = (() => {
     return minutes + ':' + pad2(seconds);
   }
 
+  /* ----------------------------------------------------------------- clarify timeout */
+
+  /** Plugin-side ceiling for a clarify wait: 24h. Mirrors the cap the host
+   *  already applied to its local `timeoutSec` setting. */
+  const MAX_TIMEOUT_SEC = 86400;
+
+  /**
+   * Normalise a clarify timeout in seconds: a finite number becomes an int
+   * clamped to [0, MAX_TIMEOUT_SEC], and any `<= 0` (Hermes' "unlimited")
+   * becomes 0. Anything non-numeric -> null (caller decides the fallback).
+   */
+  function normalizeTimeoutSec(value) {
+    var n = Number(value);
+    if (!Number.isFinite(n)) return null;
+    if (n <= 0) return 0;
+    return Math.min(MAX_TIMEOUT_SEC, Math.trunc(n));
+  }
+
+  /**
+   * The effective `agent.clarify_timeout` in a config bag, mirroring
+   * `approval.clarify_gateway.resolve_clarify_timeout`: an explicit legacy
+   * `clarify.timeout` wins, else `agent.clarify_timeout`, else the core
+   * default of 90. `<= 0` is unlimited and normalises to 0. Returns null
+   * when the bag cannot know the value: a non-object, or a presentation
+   * projection with no `agent`/`clarify` section at all (the Desktop
+   * owner's `config.get key=full` strips `agent`, so a missing section
+   * there means "not read", never the 90s core default).
+   */
+  function clarifyTimeoutFromConfig(config) {
+    if (!config || typeof config !== 'object') return null;
+    var legacySection = config.clarify && typeof config.clarify === 'object' ? config.clarify : null;
+    var agentSection = config.agent && typeof config.agent === 'object' ? config.agent : null;
+    var legacy = legacySection ? legacySection.timeout : undefined;
+    var agent = agentSection ? agentSection.clarify_timeout : undefined;
+    if ((legacy === undefined || legacy === null) && (agent === undefined || agent === null)) {
+      if (!agentSection && !legacySection) return null;
+      return 90;
+    }
+    var raw = legacy !== undefined && legacy !== null ? legacy : agent;
+    var n = normalizeTimeoutSec(raw);
+    return n === null ? 90 : n;
+  }
+
   /* ---------------------------------------------------------------------- svg */
 
   const INDETERMINATE_DASH_SHARE = 0.3;
@@ -276,10 +319,13 @@ const WT_CORE = (() => {
     TOKENS,
     PRESETS,
     DEFAULT_PRESET,
+    MAX_TIMEOUT_SEC,
     bandIndex,
     slotColor,
     remainingFraction,
     formatClock,
+    normalizeTimeoutSec,
+    clarifyTimeoutFromConfig,
     ringSvg,
     chipText,
     resolveColor

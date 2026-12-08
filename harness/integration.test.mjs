@@ -51,7 +51,7 @@ test('bundle shape and register defaults', async (t) => {
   assert.equal(env.pages[0].id, 'meter');
   assert.equal(env.pages[0].title, 'Hermes Timeout Meter');
 
-  // Contract §host.5: two toggle commands plus the 30s preview command.
+  // Contract §host.5: two toggle commands plus the 15s preview command.
   const palette = areaOf('palette');
   const toggles = palette.filter((r) => /toggle/i.test(r.title || ''));
   assert.equal(toggles.length, 2, 'two palette toggle commands');
@@ -216,9 +216,15 @@ test('poll fallback: working yields a spinning busy wait, then clears', async ()
 test('poll is skipped when a deadline wait is known or no session is focused', async () => {
   const { env, inst, clock } = await startEnv();
   env.emit('clarify.request', { session_id: 'sess-1', payload: { prompt_id: 'p1', timeout_s: 600 } });
-  const before = env.requests.length;
+  const before = env.requests.filter((r) => r.method === 'session.active_list').length;
   await clock.advance(3000);
-  assert.equal(env.requests.length, before, 'no active_list request while a deadline is known');
+  // Only the poll counts here: the start-up clarify-timeout config read is a
+  // separate one-shot RPC and must not be mistaken for polling.
+  assert.equal(
+    env.requests.filter((r) => r.method === 'session.active_list').length,
+    before,
+    'no active_list request while a deadline is known'
+  );
 
   const second = await startEnv();
   second.env.setFocused(null);
@@ -229,7 +235,7 @@ test('poll is skipped when a deadline wait is known or no session is focused', a
   second.env.dispose();
 });
 
-test('preview command installs a 30s wait and expiry clears it', async () => {
+test('preview command installs a 15s wait and expiry clears it', async () => {
   const { env, inst, clock } = await startEnv();
   const preview = [...env.registrations.values()].find((r) => /preview/i.test(r.title || ''));
   assert.ok(preview && typeof preview.data?.run === 'function');
@@ -237,9 +243,9 @@ test('preview command installs a 30s wait and expiry clears it', async () => {
 
   const wait = inst.__test.wait();
   assert.ok(wait);
-  assert.equal(wait.endsAt - wait.startedAt, 30000);
+  assert.equal(wait.endsAt - wait.startedAt, 15000);
 
-  await clock.advance(30000);
+  await clock.advance(15000);
   assert.equal(inst.__test.wait(), null, 'preview expires on its own');
   env.dispose();
 });
@@ -271,6 +277,8 @@ test('registered render functions produce component elements', async () => {
   const pageEl = view(env.pages[0]);
   assert.ok(pageEl && pageEl.props && pageEl.props.settings, 'settings page renders with settings');
   assert.equal(pageEl.props.settings.chatChip, true);
+  assert.ok(pageEl.props.previewModel, 'settings page receives the live wait model so a preview shows there');
+  assert.equal(pageEl.props.previewModel.kind, 'clarify');
 
   env.emit('clarify.settled', { payload: { prompt_id: 'p9' } });
   assert.equal(view(chip), null, 'chip goes away with the wait');
@@ -303,6 +311,123 @@ test('settled for an unknown prompt_id leaves another open prompt running', asyn
   const still = inst.__test.wait();
   assert.ok(still, 'an unrelated settle must not cancel this prompt');
   assert.equal(still.promptId, 'p-live');
+  env.dispose();
+});
+
+test('clarify timeout syncs from config.get on start', async () => {
+  const { env, inst } = await startEnv({
+    configGet: (params) => Promise.resolve(params.key === 'clarify_timeout' ? { value: '900' } : {}),
+  });
+  await inst.__test.refreshClarifyTimeout();
+  assert.equal(inst.__test.clarifyTimeout(), 900);
+  assert.equal(inst.settings().timeoutSec, 900, 'the ring fade follows the real deadline');
+  assert.equal(env.storage.get('settings').timeoutSec, 900, 'the synced value persists');
+  env.dispose();
+});
+
+test('clarify timeout falls back to the full config on a core without the dedicated getter', async () => {
+  const { env, inst } = await startEnv({
+    configGet: (params) => {
+      if (params.key === 'clarify_timeout') return Promise.reject(new Error('unknown config key: clarify_timeout'));
+      if (params.key === 'full') return Promise.resolve({ config: { agent: { clarify_timeout: 900 } } });
+      return Promise.resolve({});
+    },
+  });
+  await inst.__test.refreshClarifyTimeout();
+  assert.equal(inst.__test.clarifyTimeout(), 900);
+  assert.equal(inst.settings().timeoutSec, 900);
+  env.dispose();
+});
+
+test('clarify timeout prefers the plugin backend route over config.get', async () => {
+  const restCalls = [];
+  const { env, inst } = await startEnv({
+    rest: (path, dict) => {
+      restCalls.push({ path, dict });
+      return Promise.resolve({ value: 1200 });
+    },
+    configGet: () => Promise.resolve({ value: '900' }),
+  });
+  await inst.__test.refreshClarifyTimeout();
+  assert.equal(inst.__test.clarifyTimeout(), 1200, 'backend value wins');
+  assert.ok(restCalls.length >= 1, 'backend route was consulted (start + explicit refresh)');
+  assert.ok(restCalls.every((c) => c.path === '/clarify-timeout'));
+  assert.equal(
+    env.requests.filter((r) => r.method === 'config.get').length,
+    0,
+    'config RPC is not consulted once the backend answers'
+  );
+  env.dispose();
+});
+
+test('clarify timeout falls back to config.get when the backend is absent', async () => {
+  const { env, inst } = await startEnv({
+    rest: () => Promise.reject(new Error('backend not mounted')),
+    configGet: (params) => Promise.resolve(
+      params.key === 'clarify_timeout' ? { value: '900' } : {}
+    ),
+  });
+  await inst.__test.refreshClarifyTimeout();
+  assert.equal(inst.__test.clarifyTimeout(), 900, 'standalone installs still sync via config.get');
+  env.dispose();
+});
+
+test('a projected full config (no agent section) reads as not-read, never a fabricated 90', async () => {
+  // The Desktop canonical owner answers key=full with a presentation
+  // projection that strips `agent`, and refuses unknown keys: on stock
+  // Desktop the dedicated getter and the full read both miss. The plugin
+  // must keep its local fallback and say so, not display the 90s default.
+  const { env, inst } = await startEnv({
+    configGet: (params) => {
+      if (params.key === 'clarify_timeout') return Promise.reject(new Error('invalid_params'));
+      if (params.key === 'full') {
+        return Promise.resolve({
+          config: { display: { skin: 'morrow' }, approvals: { mode: 'off' } },
+        });
+      }
+      return Promise.resolve({});
+    },
+  });
+  const n = await inst.__test.refreshClarifyTimeout();
+  assert.equal(n, null);
+  assert.equal(inst.__test.clarifyTimeout(), null);
+  assert.equal(inst.settings().timeoutSec, 600, 'local fallback stands; no invented 90');
+  env.dispose();
+});
+
+test('refresh re-reads the clarify timeout after the user changes it themselves', async () => {
+  let current = 900;
+  const { env, inst } = await startEnv({
+    configGet: (params) => Promise.resolve(params.key === 'clarify_timeout' ? { value: String(current) } : {}),
+  });
+  await inst.__test.refreshClarifyTimeout();
+  assert.equal(inst.__test.clarifyTimeout(), 900);
+
+  current = 1200; // the user ran `hermes config set agent.clarify_timeout 1200` themselves
+  await inst.__test.refreshClarifyTimeoutFromPage();
+  assert.equal(inst.__test.clarifyTimeout(), 1200);
+  assert.equal(inst.settings().timeoutSec, 1200, 'the fade follows the externally changed value');
+  assert.match(inst.__test.clarifyStatus().message, /agent\.clarify_timeout = 1200s/);
+  env.dispose();
+});
+
+test('copyClarifyCommand copies the set command and never writes Hermes config', async () => {
+  const { env, inst } = await startEnv({
+    configGet: (params) => Promise.resolve(params.key === 'clarify_timeout' ? { value: '900' } : {}),
+  });
+  await inst.__test.refreshClarifyTimeout();
+  const copied = [];
+  env.ctx.os = { writeClipboard: (text) => { copied.push(text); return Promise.resolve(true); } };
+
+  const ok = await inst.copyClarifyCommand();
+  assert.equal(ok, true);
+  assert.deepEqual(copied, ['hermes config set agent.clarify_timeout 900']);
+  assert.equal(inst.__test.clarifyStatus().state, 'copied');
+  assert.equal(
+    env.requests.filter((r) => r.method === 'config.set').length,
+    0,
+    'no config.set write is ever issued'
+  );
   env.dispose();
 });
 
@@ -368,7 +493,7 @@ function makeClock(start = 1700000000000) {
   };
 }
 
-function makeEnv(clock) {
+function makeEnv(clock, opts = {}) {
   let focused = 'sess-1';
   let sessions = [{ id: 'sess-1', status: 'idle' }];
   const registrations = new Map();
@@ -407,6 +532,9 @@ function makeEnv(clock) {
     onDispose(fn) {
       disposers.push(fn);
     },
+    // The plugin's own backend door (dashboard/plugin_api.py). Absent unless a
+    // test opts in, mirroring a standalone install with no backend half.
+    ...(typeof opts.rest === 'function' ? { rest: (path, dict) => opts.rest(path, dict) } : {}),
     // The real PluginContext seam. Share `listeners` with the host stub so
     // emit() reaches whichever door the plugin picked, and record that the
     // tracked door was the one used.
@@ -443,6 +571,7 @@ function makeEnv(clock) {
     request(method, params) {
       requests.push({ method, params });
       if (method === 'session.active_list') return Promise.resolve({ sessions: sessions.map((s) => ({ ...s })) });
+      if (method === 'config.get' && typeof opts.configGet === 'function') return opts.configGet(params);
       return Promise.resolve({});
     },
   };
@@ -491,11 +620,11 @@ function makeEnv(clock) {
   return env;
 }
 
-async function startEnv() {
+async function startEnv(opts = {}) {
   const clock = makeClock();
   activeClock = clock;
   clock.install();
-  const env = makeEnv(clock);
+  const env = makeEnv(clock, opts);
   // No ctx.host: the real PluginContext has no such field, and the bundle reads the
   // SDK host through the stub module instead.
   const inst = plugin.register(env.ctx);
