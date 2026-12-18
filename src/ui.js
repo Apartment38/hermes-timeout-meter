@@ -107,12 +107,27 @@ const WT_UI = (function () {
       });
     }
 
+    /** Known animation identifier from `options`, else `fallback`, else the first option. */
+    function animName(options, value, fallback) {
+      var v = str(value);
+      if (options && typeof options === 'object') {
+        if (Object.prototype.hasOwnProperty.call(options, v)) return v;
+        var fb = str(fallback);
+        if (Object.prototype.hasOwnProperty.call(options, fb)) return fb;
+        var keys = Object.keys(options);
+        if (keys.length) return keys[0];
+      }
+      return str(fallback);
+    }
+
     /** Four slot values for a settings bag (falls back to the preset, then to tokens). */
-    function slotsOf(source) {
+    function slotsOf(source, slotsKey, presetKey) {
       var s = source || {};
-      var raw = Array.isArray(s.slots) ? s.slots : null;
+      var sk = slotsKey || 'slots';
+      var pk = presetKey || 'preset';
+      var raw = Array.isArray(s[sk]) ? s[sk] : null;
       if (!raw) {
-        var p = presets()[s.preset] || presets()[CORE.DEFAULT_PRESET] || presets().four;
+        var p = presets()[s[pk]] || presets()[CORE.DEFAULT_PRESET] || presets().four;
         raw = p && Array.isArray(p.slots) ? p.slots : tokens();
       }
       var fallback = tokens();
@@ -168,6 +183,19 @@ const WT_UI = (function () {
     }
 
     /**
+     * Raw colour for the send ring. Host models carry `sendColor`, computed from
+     * the separate `sendSlots`; older models / unit tests fall back to the
+     * waiting-ring colour source.
+     */
+    function sendColorFor(model, fraction) {
+      var raw = str(model && model.sendColor);
+      if (raw) return raw;
+      var src = model && model.sendSettings ? model.sendSettings : null;
+      if (src && Array.isArray(src.sendSlots)) return rawColorFor(src.sendSlots, fraction);
+      return modelColor(model, fraction);
+    }
+
+    /**
      * Defence in depth for markup that goes through dangerouslySetInnerHTML:
      * CORE.ringSvg already validates colour/geometry, and we refuse anything that
      * looks like script or an inline event handler.
@@ -202,7 +230,10 @@ const WT_UI = (function () {
             fraction: clamp01(fraction),
             anim: anim,
             color: color,
-            animate: animate !== false
+            animate: animate !== false,
+            // Phase-drive the track animation (pulse / orbit) from the clock so
+            // the 100ms repaint advances it instead of restarting a keyframe.
+            nowMs: animate !== false ? Date.now() : null
           });
           return safeSvg(out);
         }
@@ -271,8 +302,13 @@ const WT_UI = (function () {
       var settings = (props && props.settings) || {};
       var setSettings = props && props.setSettings;
       var slots = slotsOf(settings);
+      var safeSlots = safeSlotValues(slots);
+      var sendSlots = slotsOf(settings, 'sendSlots', 'sendPreset');
+      var safeSendSlots = safeSlotValues(sendSlots);
+      var sendEnabled = settings.sendRing !== false;
       var names = presetNames();
       var currentPreset = str(settings.preset) || str(CORE.DEFAULT_PRESET) || 'four';
+      var currentSendPreset = str(settings.sendPreset) || str(CORE.DEFAULT_PRESET) || 'four';
       var clarifyKnown = !!(props && props.clarifyTimeout != null);
       var clarifyValue = clarifyKnown
         ? props.clarifyTimeout
@@ -295,20 +331,41 @@ const WT_UI = (function () {
         commit(next);
       }
 
-      function applyPreset(name) {
+      function applyPresetTo(name, presetField, slotsField) {
         var p = presets()[name];
         var raw = p && Array.isArray(p.slots) ? p.slots : tokens();
         var nextSlots = [0, 1, 2, 3].map(function (i) {
           var v = str(raw[i]);
           return v || str(tokens()[i % tokens().length]) || 'accent';
         });
-        patch({ preset: name, slots: nextSlots });
+        var extra = {};
+        extra[presetField] = name;
+        extra[slotsField] = nextSlots;
+        patch(extra);
+      }
+
+      function applyPreset(name) {
+        applyPresetTo(name, 'preset', 'slots');
+      }
+
+      function applySendPreset(name) {
+        applyPresetTo(name, 'sendPreset', 'sendSlots');
+      }
+
+      function setSlotField(index, value, slotsField, sourceSlots) {
+        var nextSlots = sourceSlots.slice();
+        nextSlots[index] = str(value) || 'accent';
+        var extra = {};
+        extra[slotsField] = nextSlots;
+        patch(extra);
       }
 
       function setSlot(index, value) {
-        var nextSlots = slots.slice();
-        nextSlots[index] = str(value) || 'accent';
-        patch({ slots: nextSlots });
+        setSlotField(index, value, 'slots', slots);
+      }
+
+      function setSendSlot(index, value) {
+        setSlotField(index, value, 'sendSlots', sendSlots);
       }
 
       /* ---- switches ---- */
@@ -363,113 +420,135 @@ const WT_UI = (function () {
       }
 
       /* ---- preset row ---- */
-      var presetButtons = names.map(function (name) {
-        var p = presets()[name] || {};
-        var label = str(p.label) || (name.charAt(0).toUpperCase() + name.slice(1));
-        var active = name === currentPreset;
-        return jsx('button', {
-          key: 'preset-' + name,
-          type: 'button',
-          'data-wt-preset': name,
-          'aria-pressed': !!active,
-          onClick: function () { applyPreset(name); },
-          style: buttonStyle(active),
-          children: label
+      function presetButtonsFor(activePreset, dataAttr, pick) {
+        return names.map(function (name) {
+          var p = presets()[name] || {};
+          var label = str(p.label) || (name.charAt(0).toUpperCase() + name.slice(1));
+          var active = name === activePreset;
+          var props = {
+            key: 'preset-' + name,
+            type: 'button',
+            'aria-pressed': !!active,
+            onClick: function () { pick(name); },
+            style: buttonStyle(active),
+            children: label
+          };
+          props[dataAttr] = name;
+          return jsx('button', props);
         });
-      });
+      }
+      var presetButtons = presetButtonsFor(currentPreset, 'data-wt-preset', applyPreset);
+      var sendPresetButtons = presetButtonsFor(currentSendPreset, 'data-wt-send-preset', applySendPreset);
 
-      /* ---- four colour slots ---- */
-      var slotRows = [0, 1, 2, 3].map(function (i) {
-        var value = slots[i];
-        var isHex = HEX_RE.test(value);
-        var isToken = tokens().indexOf(value) !== -1;
-        // Unknown/custom values are never echoed back into props — only a known
-        // token or a validated hex renders. The select shows "custom" instead.
-        var isCustom = !isHex && !isToken;
-        var options = tokens().map(function (t) {
-          return jsx('option', { key: 'o-' + t, value: t, children: t });
+      /* ---- four colour slots, used by the waiting ring and the send ring ---- */
+      function buildSlotRows(sourceSlots, onChange, opts) {
+        var o = opts || {};
+        var slotAttr = o.slotAttr || 'data-wt-slot';
+        var tokenAttr = o.tokenAttr || 'data-wt-token';
+        var hexAttr = o.hexAttr || 'data-wt-hex';
+        var ariaPrefix = o.ariaPrefix || 'Slot ';
+        return [0, 1, 2, 3].map(function (i) {
+          var value = sourceSlots[i];
+          var isHex = HEX_RE.test(value);
+          var isToken = tokens().indexOf(value) !== -1;
+          // Unknown/custom values are never echoed back into props — only a known
+          // token or a validated hex renders. The select shows "custom" instead.
+          var isCustom = !isHex && !isToken;
+          var options = tokens().map(function (t) {
+            return jsx('option', { key: 'o-' + t, value: t, children: t });
+          });
+          if (isHex || isCustom) {
+            options = [jsx('option', { key: 'o-custom', value: '', children: 'custom' })].concat(options);
+          }
+          var selectProps = {
+            key: 'select',
+            'aria-label': ariaPrefix + (i + 1) + ' token (' + BAND_LABELS[i] + ')',
+            value: isToken ? value : '',
+            onChange: function (ev) {
+              var next = ev && ev.target ? ev.target.value : '';
+              onChange(i, next || PLACEHOLDER_HEX);
+            },
+            style: {
+              flex: '1 1 auto',
+              minWidth: 0,
+              font: 'inherit',
+              fontSize: '12px',
+              padding: '3px 4px',
+              borderRadius: '6px',
+              border: '1px solid var(--ui-stroke-secondary)',
+              background: 'var(--ui-bg-elevated)',
+              color: 'var(--ui-text-primary)'
+            },
+            children: options
+          };
+          selectProps[tokenAttr] = i;
+          var inputProps = {
+            key: 'hex',
+            type: 'color',
+            'aria-label': ariaPrefix + (i + 1) + ' custom hex (' + BAND_LABELS[i] + ')',
+            value: isHex ? value.toLowerCase() : PLACEHOLDER_HEX,
+            onChange: function (ev) {
+              var next = ev && ev.target ? ev.target.value : '';
+              onChange(i, HEX_RE.test(str(next)) ? str(next).toLowerCase() : PLACEHOLDER_HEX);
+            },
+            style: {
+              flex: '0 0 auto',
+              width: '26px',
+              height: '22px',
+              padding: 0,
+              border: '1px solid var(--ui-stroke-secondary)',
+              borderRadius: '6px',
+              background: 'transparent',
+              cursor: 'pointer'
+            }
+          };
+          inputProps[hexAttr] = i;
+          var rowProps = {
+            key: 'slot-' + i,
+            style: {
+              display: 'flex',
+              alignItems: 'center',
+              gap: '8px',
+              minWidth: 0
+            },
+            children: [
+              jsx('span', {
+                key: 'band',
+                style: {
+                  flex: '0 0 66px',
+                  width: '66px',
+                  fontFamily: MONO,
+                  fontSize: '11px',
+                  color: 'var(--ui-text-secondary)'
+                },
+                children: BAND_LABELS[i]
+              }),
+              jsx('span', {
+                key: 'swatch',
+                'aria-hidden': true,
+                style: {
+                  flex: '0 0 auto',
+                  width: '12px',
+                  height: '12px',
+                  borderRadius: '999px',
+                  border: '1px solid var(--ui-stroke-secondary)',
+                  background: resolve(value)
+                }
+              }),
+              jsx('select', selectProps),
+              jsx('input', inputProps)
+            ]
+          };
+          rowProps[slotAttr] = i;
+          return jsx('div', rowProps);
         });
-        if (isHex || isCustom) {
-          options = [jsx('option', { key: 'o-custom', value: '', children: 'custom' })].concat(options);
-        }
-        return jsx('div', {
-          key: 'slot-' + i,
-          'data-wt-slot': i,
-          style: {
-            display: 'flex',
-            alignItems: 'center',
-            gap: '8px',
-            minWidth: 0
-          },
-          children: [
-            jsx('span', {
-              key: 'band',
-              style: {
-                flex: '0 0 66px',
-                width: '66px',
-                fontFamily: MONO,
-                fontSize: '11px',
-                color: 'var(--ui-text-secondary)'
-              },
-              children: BAND_LABELS[i]
-            }),
-            jsx('span', {
-              key: 'swatch',
-              'aria-hidden': true,
-              style: {
-                flex: '0 0 auto',
-                width: '12px',
-                height: '12px',
-                borderRadius: '999px',
-                border: '1px solid var(--ui-stroke-secondary)',
-                background: resolve(value)
-              }
-            }),
-            jsx('select', {
-              key: 'select',
-              'data-wt-token': i,
-              'aria-label': 'Slot ' + (i + 1) + ' token (' + BAND_LABELS[i] + ')',
-              value: isToken ? value : '',
-              onChange: function (ev) {
-                var next = ev && ev.target ? ev.target.value : '';
-                setSlot(i, next || PLACEHOLDER_HEX);
-              },
-              style: {
-                flex: '1 1 auto',
-                minWidth: 0,
-                font: 'inherit',
-                fontSize: '12px',
-                padding: '3px 4px',
-                borderRadius: '6px',
-                border: '1px solid var(--ui-stroke-secondary)',
-                background: 'var(--ui-bg-elevated)',
-                color: 'var(--ui-text-primary)'
-              },
-              children: options
-            }),
-            jsx('input', {
-              key: 'hex',
-              type: 'color',
-              'data-wt-hex': i,
-              'aria-label': 'Slot ' + (i + 1) + ' custom hex (' + BAND_LABELS[i] + ')',
-              value: isHex ? value.toLowerCase() : PLACEHOLDER_HEX,
-              onChange: function (ev) {
-                var next = ev && ev.target ? ev.target.value : '';
-                setSlot(i, HEX_RE.test(str(next)) ? str(next).toLowerCase() : PLACEHOLDER_HEX);
-              },
-              style: {
-                flex: '0 0 auto',
-                width: '26px',
-                height: '22px',
-                padding: 0,
-                border: '1px solid var(--ui-stroke-secondary)',
-                borderRadius: '6px',
-                background: 'transparent',
-                cursor: 'pointer'
-              }
-            })
-          ]
-        });
+      }
+      var slotRows = buildSlotRows(slots, setSlot, {});
+      var sendSlotRows = buildSlotRows(sendSlots, setSendSlot, {
+        slotAttr: 'data-wt-send-slot',
+        tokenAttr: 'data-wt-send-token',
+        hexAttr: 'data-wt-send-hex',
+        ariaPrefix: 'Send ring slot '
       });
 
       /* ---- live preview (animated component, above) ---- */
@@ -496,8 +575,8 @@ const WT_UI = (function () {
       var defaultWaiting = coreAnims.DEFAULT_WAITING_ANIM || 'fade-ring';
       var hasAnims = workingOpts && typeof workingOpts === 'object' && Object.keys(workingOpts).length > 0;
       if (hasAnims) {
-        function animSelect(key, label, options, currentVal, fallback) {
-          var cur = str(currentVal) || fallback;
+        function animSelect(key, label, options, currentVal, fallback, kind) {
+          var cur = animName(options, currentVal, fallback);
           var optEls = Object.keys(options).map(function (k) {
             var lbl = (options[k] && options[k].label) || k;
             return jsx('option', { key: k, value: k, children: lbl });
@@ -518,9 +597,9 @@ const WT_UI = (function () {
                 'aria-label': label,
                 'data-wt-anim': key,
                 onChange: function (ev) {
-                  var nv = ev && ev.target ? ev.target.value : fallback;
+                  var nv = ev && ev.target ? ev.target.value : cur;
                   var p = {};
-                  p[key] = nv;
+                  p[key] = animName(options, nv, cur);
                   patch(p);
                 },
                 style: {
@@ -535,6 +614,12 @@ const WT_UI = (function () {
                   color: 'var(--ui-text-primary)'
                 },
                 children: optEls
+              }),
+              jsx(AnimPreview, {
+                key: 'preview',
+                kind: kind,
+                anim: cur,
+                slots: safeSlots
               })
             ]
           });
@@ -546,13 +631,135 @@ const WT_UI = (function () {
             jsx('span', {
               key: 'h',
               style: { fontSize: '11px', color: 'var(--ui-text-tertiary)' },
-              children: 'Loading animation'
+              children: 'Animations'
             }),
-            animSelect('workingAnim', 'Working', workingOpts, settings.workingAnim, defaultWorking),
-            animSelect('waitingAnim', 'Waiting', waitingOpts, settings.waitingAnim, defaultWaiting)
+            animSelect('workingAnim', 'Working', workingOpts, settings.workingAnim, defaultWorking, 'working'),
+            animSelect('waitingAnim', 'Waiting', waitingOpts, settings.waitingAnim, defaultWaiting, 'waiting')
           ]
         });
       }
+      var waitingPreviewAnim = animName(waitingOpts, settings.waitingAnim, defaultWaiting);
+
+      /* ---- ring around send: separate preset, colours and preview ---- */
+
+      var sendRingSection = jsx('div', {
+        key: 'send-ring',
+        'data-wt-send-ring-section': true,
+        'data-wt-send-ring-disabled': !sendEnabled,
+        'aria-disabled': !sendEnabled,
+        style: {
+          display: 'flex',
+          flexDirection: 'column',
+          gap: '8px',
+          minWidth: 0,
+          opacity: sendEnabled ? 1 : 0.45,
+          transition: 'opacity 120ms linear'
+        },
+        children: [
+          jsx('div', {
+            key: 'head',
+            style: { display: 'flex', alignItems: 'baseline', gap: '8px', flexWrap: 'wrap', minWidth: 0 },
+            children: [
+              jsx('span', {
+                key: 'h',
+                style: {
+                  fontSize: '11px',
+                  color: 'var(--ui-text-tertiary)',
+                  textTransform: 'uppercase',
+                  letterSpacing: '.07em'
+                },
+                children: 'Ring around send'
+              }),
+              !sendEnabled
+                ? jsx('span', {
+                    key: 'hint',
+                    'data-wt-send-ring-hint': true,
+                    style: { fontSize: '11px', color: 'var(--ui-text-tertiary)' },
+                    children: 'Disabled — turn on “Ring around send” to customize'
+                  })
+                : null
+            ]
+          }),
+          jsx('div', {
+            key: 'controls',
+            'data-wt-send-ring-controls': true,
+            'data-wt-collapsed': !sendEnabled,
+            'aria-hidden': !sendEnabled,
+            style: {
+              display: sendEnabled ? 'flex' : 'none',
+              flexDirection: 'column',
+              gap: '10px',
+              minWidth: 0,
+              pointerEvents: sendEnabled ? 'auto' : 'none'
+            },
+            children: [
+              jsx('div', {
+                key: 'send-presets',
+                style: { display: 'flex', flexDirection: 'column', gap: '6px' },
+                children: [
+                  jsx('span', {
+                    key: 'h',
+                    style: { fontSize: '11px', color: 'var(--ui-text-tertiary)' },
+                    children: 'Preset'
+                  }),
+                  jsx('div', {
+                    key: 'row',
+                    role: 'group',
+                    'aria-label': 'Ring around send preset',
+                    style: { display: 'flex', flexWrap: 'wrap', gap: '6px' },
+                    children: sendPresetButtons
+                  })
+                ]
+              }),
+              jsx('div', {
+                key: 'send-slots',
+                style: { display: 'flex', flexDirection: 'column', gap: '8px' },
+                children: [
+                  jsx('span', {
+                    key: 'h',
+                    style: { fontSize: '11px', color: 'var(--ui-text-tertiary)' },
+                    children: 'Band colours (remaining time)'
+                  }),
+                  jsx('div', {
+                    key: 'slots-row',
+                    style: { display: 'flex', alignItems: 'center', gap: '14px', minWidth: 0 },
+                    children: [
+                      jsx('div', {
+                        key: 'preview',
+                        'data-wt-send-preview': true,
+                        style: {
+                          display: 'flex',
+                          flexDirection: 'column',
+                          alignItems: 'center',
+                          gap: '4px',
+                          flex: '0 0 auto'
+                        },
+                        children: [
+                          jsx(SendRingPreview, {
+                            key: 'ring',
+                            slots: safeSendSlots,
+                            waitingAnim: waitingPreviewAnim
+                          }),
+                          jsx('span', {
+                            key: 'cap',
+                            style: { fontSize: '11px', color: 'var(--ui-text-secondary)', whiteSpace: 'nowrap' },
+                            children: 'Preview — 15s loop'
+                          })
+                        ]
+                      }),
+                      jsx('div', {
+                        key: 'pickers',
+                        style: { display: 'flex', flexDirection: 'column', gap: '8px', flex: '1 1 auto', minWidth: 0 },
+                        children: sendSlotRows
+                      })
+                    ]
+                  })
+                ]
+              })
+            ]
+          })
+        ]
+      });
 
       return jsx('div', {
         'data-wt-settings': 'hermes-timeout-meter',
@@ -583,6 +790,7 @@ const WT_UI = (function () {
                 children: 'Test 15s wait'
               }),
               switchRow('sendRing', 'Ring around send', 'Ring drawn on the send button'),
+              sendRingSection,
               switchRow('hideWaitingMessage', 'Hide waiting notice', 'Hide "Waiting for <model>" from the chat transcript'),
               switchRow('showModelInChip', 'Show model in chip', 'Show model name in the chip when working'),
               jsx('div', {
@@ -722,7 +930,11 @@ const WT_UI = (function () {
                     'data-wt-preview': true,
                     style: { display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '4px', flex: '0 0 auto' },
                     children: [
-                      jsx(AnimatedPreview, { key: 'ring', slots: safeSlotValues(slots) }),
+                      jsx(AnimatedPreview, {
+                        key: 'ring',
+                        slots: safeSlots,
+                        waitingAnim: waitingPreviewAnim
+                      }),
                       jsx('span', {
                         key: 'cap',
                         style: { fontSize: '11px', color: 'var(--ui-text-secondary)', whiteSpace: 'nowrap' },
@@ -916,12 +1128,33 @@ const WT_UI = (function () {
      * as a real wait. Self-ticking like SendRing (interval + ref span, phase
      * from the clock) so SettingsPage stays a pure function and the host
      * ticker is not needed. First paint is the old static 62% frame.
+     * `waitingAnim` picks the track animation (fade / pulse / orbit).
      */
     function AnimatedPreview(props) {
       var slots = safeSlotValues(props && props.slots);
+      var waitingAnim = str(props && props.waitingAnim) || str(CORE.DEFAULT_WAITING_ANIM) || 'fade-ring';
       var ref = useRef(null);
       var liveRef = useRef(null);
-      liveRef.current = { slots: slots };
+      liveRef.current = { slots: slots, waitingAnim: waitingAnim };
+
+      function frame(live) {
+        var l = live || {};
+        var useSlots = l.slots || slots;
+        var frac = 1 - ((Date.now() % PREVIEW_LOOP_MS) / PREVIEW_LOOP_MS);
+        var svg = ringMarkup(
+          48,
+          6,
+          frac,
+          rawColorFor(useSlots, frac),
+          true,
+          l.waitingAnim || waitingAnim,
+          true
+        );
+        // Safe: svg comes only from CORE.ringSvg / waitingSvg (colour,
+        // geometry and animation validated) via safeSvg, never from raw
+        // settings strings — see SendRing.
+        return svg;
+      }
 
       useEffect(function () {
         if (typeof document === 'undefined') return undefined;
@@ -931,11 +1164,7 @@ const WT_UI = (function () {
           if (!alive) return;
           var el = ref.current;
           if (!el) return;
-          var live = liveRef.current || {};
-          var frac = 1 - ((Date.now() % PREVIEW_LOOP_MS) / PREVIEW_LOOP_MS);
-          var svg = ringMarkup(48, 6, frac, rawColorFor(live.slots || slots, frac), false);
-          // Safe: svg comes only from CORE.ringSvg (colour/geometry validated)
-          // via safeSvg, never from raw settings strings — see SendRing.
+          var svg = frame(liveRef.current);
           if (svg && svg !== lastSvg) { el.innerHTML = svg; lastSvg = svg; }
         }
         tick();
@@ -948,7 +1177,192 @@ const WT_UI = (function () {
         'data-wt-ring': true,
         'aria-hidden': true,
         style: { flex: '0 0 auto', width: '48px', height: '48px', display: 'inline-block' },
-        dangerouslySetInnerHTML: { __html: ringMarkup(48, 6, 0.62, rawColorFor(slots, 0.62), false) }
+        dangerouslySetInnerHTML: {
+          __html: ringMarkup(48, 6, 0.62, rawColorFor(slots, 0.62), true, waitingAnim, true)
+        }
+      });
+    }
+
+    var ANIM_PREVIEW_SIZE = 28;
+    var ANIM_PREVIEW_STROKE = 3;
+    var ANIM_PREVIEW_MS = 15000;
+
+    /**
+     * Live preview for one animation dropdown, shown beside the selector:
+     *   kind: 'working' -> indeterminate preview of the chosen working animation
+     *   kind: 'waiting' -> 15s countdown loop with the chosen track animation
+     * Self-ticking like AnimatedPreview (interval + ref span). The current
+     * animation and colours are read through a ref on every tick, so picking a
+     * new option repaints the preview without recreating the interval.
+     */
+    function AnimPreview(props) {
+      var kind = str(props && props.kind) === 'waiting' ? 'waiting' : 'working';
+      var anim = str(props && props.anim);
+      var slots = safeSlotValues(props && props.slots);
+      var ref = useRef(null);
+      var liveRef = useRef(null);
+      liveRef.current = { kind: kind, anim: anim, slots: slots };
+
+      function frame(live) {
+        var l = live || {};
+        var useSlots = l.slots || slots;
+        var useAnim = l.anim || anim;
+        if (l.kind === 'waiting') {
+          var frac = 1 - ((Date.now() % ANIM_PREVIEW_MS) / ANIM_PREVIEW_MS);
+          return ringMarkup(
+            ANIM_PREVIEW_SIZE,
+            ANIM_PREVIEW_STROKE,
+            frac,
+            rawColorFor(useSlots, frac),
+            true,
+            useAnim,
+            true
+          );
+        }
+        return ringMarkup(
+          ANIM_PREVIEW_SIZE,
+          ANIM_PREVIEW_STROKE,
+          null,
+          rawColorFor(useSlots, 1),
+          true,
+          useAnim,
+          false
+        );
+      }
+
+      useEffect(function () {
+        if (typeof document === 'undefined') return undefined;
+        var alive = true;
+        var lastSvg = '';
+        function tick() {
+          if (!alive) return;
+          var el = ref.current;
+          if (!el) return;
+          var svg = frame(liveRef.current);
+          if (svg && svg !== lastSvg) { el.innerHTML = svg; lastSvg = svg; }
+        }
+        tick();
+        var timer = setInterval(tick, 100);
+        return function () { alive = false; clearInterval(timer); };
+      }, []);
+
+      var label = kind === 'waiting' ? 'Waiting' : 'Working';
+      return jsx('span', {
+        ref: ref,
+        'data-wt-anim-preview': kind,
+        'data-wt-anim-name': anim,
+        'aria-hidden': true,
+        title: label + ' animation preview',
+        style: {
+          flex: '0 0 auto',
+          width: ANIM_PREVIEW_SIZE + 'px',
+          height: ANIM_PREVIEW_SIZE + 'px',
+          display: 'inline-block'
+        },
+        dangerouslySetInnerHTML: { __html: frame(liveRef.current) }
+      });
+    }
+
+    var SEND_PREVIEW_SIZE = 38;
+    var SEND_PREVIEW_BUTTON = 32;
+    var SEND_PREVIEW_STROKE = 3;
+
+    /**
+     * Live preview of the ring drawn around the composer's send button: a mock
+     * send button with the send ring overlaid at the same geometry SendRing
+     * uses (diameter = button + 6, 3px stroke), looping 1 -> 0 over 15s with
+     * the send ring's own colours and the selected waiting track animation.
+     * Self-ticking like AnimatedPreview; slots/anim are read through a ref so
+     * edits to the send ring controls repaint without remounting.
+     */
+    function SendRingPreview(props) {
+      var slots = safeSlotValues(props && props.slots);
+      var waitingAnim = str(props && props.waitingAnim) || str(CORE.DEFAULT_WAITING_ANIM) || 'fade-ring';
+      var ringRef = useRef(null);
+      var liveRef = useRef(null);
+      liveRef.current = { slots: slots, waitingAnim: waitingAnim };
+
+      function frame(live) {
+        var l = live || {};
+        var useSlots = l.slots || slots;
+        var frac = 1 - ((Date.now() % PREVIEW_LOOP_MS) / PREVIEW_LOOP_MS);
+        return ringMarkup(
+          SEND_PREVIEW_SIZE,
+          SEND_PREVIEW_STROKE,
+          frac,
+          rawColorFor(useSlots, frac),
+          true,
+          l.waitingAnim || waitingAnim,
+          true
+        );
+      }
+
+      useEffect(function () {
+        if (typeof document === 'undefined') return undefined;
+        var alive = true;
+        var lastSvg = '';
+        function tick() {
+          if (!alive) return;
+          var el = ringRef.current;
+          if (!el) return;
+          var svg = frame(liveRef.current);
+          if (svg && svg !== lastSvg) { el.innerHTML = svg; lastSvg = svg; }
+        }
+        tick();
+        var timer = setInterval(tick, 100);
+        return function () { alive = false; clearInterval(timer); };
+      }, []);
+
+      return jsx('span', {
+        'data-wt-send-ring-preview': true,
+        'aria-hidden': true,
+        title: 'Ring around send preview',
+        style: {
+          position: 'relative',
+          display: 'inline-flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          width: '44px',
+          height: '44px',
+          flex: '0 0 auto'
+        },
+        children: [
+          jsx('span', {
+            key: 'btn',
+            'aria-hidden': true,
+            style: {
+              width: SEND_PREVIEW_BUTTON + 'px',
+              height: SEND_PREVIEW_BUTTON + 'px',
+              borderRadius: '9px',
+              background: 'var(--ui-accent)',
+              color: 'var(--ui-bg-elevated)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              fontSize: '15px',
+              lineHeight: 1,
+              fontWeight: 600
+            },
+            children: '\u2191'
+          }),
+          jsx('span', {
+            key: 'ring',
+            ref: ringRef,
+            'data-wt-send-ring-layer': true,
+            'aria-hidden': true,
+            style: {
+              position: 'absolute',
+              left: '50%',
+              top: '50%',
+              transform: 'translate(-50%, -50%)',
+              width: SEND_PREVIEW_SIZE + 'px',
+              height: SEND_PREVIEW_SIZE + 'px',
+              lineHeight: 0,
+              pointerEvents: 'none'
+            },
+            dangerouslySetInnerHTML: { __html: frame(liveRef.current) }
+          })
+        ]
       });
     }
 
@@ -962,10 +1376,14 @@ const WT_UI = (function () {
 
       // Kept current on every render so the rAF loop never needs to re-subscribe.
       var fraction = model && isNum(model.fraction) ? clamp01(model.fraction) : null;
+      var sendAnim = fraction === null
+        ? ((model && model.workingAnim) || 'marching-ring')
+        : ((model && model.waitingAnim) || 'fade-ring');
       liveRef.current = {
         fraction: fraction,
-        color: modelColor(model, fraction === null ? 1 : fraction),
-        animate: fraction === null
+        color: sendColorFor(model, fraction === null ? 1 : fraction),
+        animate: true,
+        anim: sendAnim
       };
 
       var active = !!model && typeof document !== 'undefined';
@@ -1010,9 +1428,9 @@ const WT_UI = (function () {
           var rect = btn.getBoundingClientRect ? btn.getBoundingClientRect() : null;
           var arect = a && a.getBoundingClientRect ? a.getBoundingClientRect() : null;
           if (!rect || !arect || (!rect.width && !rect.height)) { hide(); return; }
-          var live = liveRef.current || { fraction: null, color: 'var(--ui-accent)', animate: true };
+          var live = liveRef.current || { fraction: null, color: 'var(--ui-accent)', animate: true, anim: 'marching-ring' };
           var size = Math.max(8, Math.round(rect.height) + 6);
-          var svg = ringMarkup(size, 3, live.fraction, live.color, live.animate);
+          var svg = ringMarkup(size, 3, live.fraction, live.color, true, live.anim, live.fraction !== null);
           if (!svg) { hide(); return; }
           // Safe: `svg` comes from CORE.ringSvg, which validates colour/geometry via
           // resolveColor, and safeSvg() additionally refuses <script>/on*/javascript:.
@@ -1158,6 +1576,8 @@ const WT_UI = (function () {
       SettingsPage: SettingsPage,
       ChatChip: ChatChip,
       AnimatedPreview: AnimatedPreview,
+      AnimPreview: AnimPreview,
+      SendRingPreview: SendRingPreview,
       SendRing: SendRing,
       STYLE: STYLE
     };

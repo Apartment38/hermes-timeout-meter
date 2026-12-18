@@ -74,9 +74,16 @@ Constraints that shape everything:
   - `waitingAnim`: animation style for the countdown ring track. Options: `fade-ring`
     (default, standard faint track), `pulse-track` (track pulses opacity while arc
     depletes), `orbit-track` (8-dot track slowly orbits behind the depletion arc).
-  Each animation is a self-contained inline SVG with embedded `<style>` keyframes,
-  driven by the host's phase clock (`Date.now() % MARCH_MS`) so all animations advance
-  together with the chip's ticker. Colour always goes through `resolveColor`.
+  Each animation is a self-contained inline SVG driven by the host's phase clock
+  (`Date.now()`), so all animations advance together with the chip's ticker and
+  repeated repaints do not restart CSS keyframes. Colour always goes through
+  `resolveColor`. Settings shows a live preview beside each dropdown (`AnimPreview`)
+  and the 15s band preview follows the selected waiting animation.
+- **Separate send-ring customization**: `sendPreset` / `sendSlots` configure the ring
+  around the send button independently of the waiting ring's `preset` / `slots`; the
+  host model carries both `color` and `sendColor`. Settings shows a live send-button
+  preview (`SendRingPreview`), its own preset row and four band-colour controls, and
+  collapses/greys that section when `sendRing` is false.
 
 ## File ownership
 
@@ -137,6 +144,12 @@ by clamping to sane bounds. Never interpolate a raw settings string into markup.
   - a preset row in the `SegmentedControl` style, as plain buttons with no imports
   - four color slots, each a token select plus a native `<input type="color">` when a hex is set
   - a live preview ring
+  - a live preview beside each animation dropdown (`AnimPreview`: working loop and
+    waiting countdown with the selected track animation)
+  - a separate **Ring around send** section with a live send-button preview
+    (`SendRingPreview`), its own preset row and four band-colour controls; collapsed
+    and greyed out (`display:none`, reduced opacity, `aria-disabled`) while
+    `sendRing` is off
   - a `Test 15s wait` button
   - the clarify timeout: the real `agent.clarify_timeout` read back from Hermes
     config (host-supplied via `clarifyTimeout`/`clarifyStatus` props) displayed
@@ -166,7 +179,8 @@ by clamping to sane bounds. Never interpolate a raw settings string into markup.
 `start()`:
 1. Load settings from `ctx.storage.get('settings', DEFAULT_SETTINGS)`.
    `DEFAULT_SETTINGS = { enabled:true, chatChip:true, sendRing:true, preset:'four',
-   slots:['accent','green','yellow','red'], timeoutSec:600 }`. `timeoutSec` mirrors
+   slots:['accent','green','yellow','red'], sendPreset:'four',
+   sendSlots:['accent','green','yellow','red'], timeoutSec:600 }`. `timeoutSec` mirrors
    `agent.clarify_timeout`: after registering, resolve it via the plugin's backend
    route (`ctx.rest('/clarify-timeout')`, `dashboard/plugin_api.py`) when present,
    else `config.get` (dedicated `clarify_timeout` key, else `key=full`), and sync

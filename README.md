@@ -159,13 +159,16 @@ Worth knowing before installing, in the terms the catalog asks plugins to disclo
 - **Reads the model name from `host.state.model`** while the chip is showing a busy turn,
   and displays it as the chip's detail text when the `showModelInChip` toggle is on. No
   config writes, no persistent storage for this value.
-- **Stores its own settings** in the app's per-plugin storage (four booleans, a preset
-  and four colour slots). No credentials, no other plugin's data, no files.
-- **Injects animated SVG markup into the chip area** when the agent is busy or waiting.
-  The SVG for each animation type is self-contained (geometry + colour-resolved `<style>`
-  keyframes) and mounted via `dangerouslySetInnerHTML` — all colour and geometry input
-  goes through the `resolveColor` guard that only allows theme tokens (`accent`, `green`,
-  `yellow`, `red`) or `#rrggbb` hex values; everything else falls back to `accent`.
+- **Stores its own settings** in the app's per-plugin storage (booleans, animation
+  names, and separate preset + four colour slots for the waiting ring and the ring
+  around send). No credentials, no other plugin's data, no files.
+- **Injects animated SVG markup into the chip area and its settings previews** when the
+  agent is busy or waiting (and beside each animation dropdown, looping the selected
+  working or waiting animation). The SVG for each animation type is self-contained
+  (geometry + colour-resolved `<style>` keyframes) and mounted via
+  `dangerouslySetInnerHTML` — all colour and geometry input goes through the
+  `resolveColor` guard that only allows theme tokens (`accent`, `green`, `yellow`, `red`)
+  or `#rrggbb` hex values; everything else falls back to `accent`.
 - **No shell commands, no network fetches, no telemetry, no background processes.**
   Every timer and listener is registered through the plugin context and released when
   the plugin unloads or you disable it.
@@ -173,7 +176,10 @@ Worth knowing before installing, in the terms the catalog asks plugins to disclo
 ## Using it
 
 Controls live in **Settings → Plugins → Hermes Timeout Meter**: two enable switches, the preset
-row, the four colour slots, a live preview ring and a test button. The settings page also
+row, the four colour slots, a live preview ring and a test button. A separate **Ring around
+send** section directly below its toggle has its own live send-button ring preview, preset and four band colours,
+independent of the waiting ring; when **Ring around send** is switched off, that section
+collapses to a greyed-out header with its controls hidden. The settings page also
 shows the **Clarify timeout** Hermes is actually using (`agent.clarify_timeout`, read live
 from config) with the command to change it yourself plus **Copy command** and
 **Refresh from Hermes** buttons — the plugin displays and follows the value; it never
@@ -188,7 +194,10 @@ blocking the composer:
 - `Hermes Timeout Meter: preview a 15s wait`
 
 The settings page also includes two dropdowns to choose **loading animations**: one for
-when the agent is *working* and one for when it's *waiting* (countdown ring track).
+when the agent is *working* and one for when it's *waiting* (countdown ring track). Each
+dropdown has a live preview beside it — the working one loops the indeterminate animation,
+the waiting one loops the 15s countdown with the selected track animation. Both choices
+apply to the chip and the ring around send.
 
 The preview command is the fastest way to see the timer without waiting for a real
 prompt.
@@ -204,6 +213,8 @@ Settings persist per profile through the plugin's own storage namespace. Default
   "showModelInChip": true,
   "preset": "four",
   "slots": ["accent", "green", "yellow", "red"],
+  "sendPreset": "four",
+  "sendSlots": ["accent", "green", "yellow", "red"],
   "timeoutSec": 600,
   "workingAnim": "marching-ring",
   "waitingAnim": "fade-ring"
@@ -269,9 +280,9 @@ one plain ESM file that may import only `@hermes/plugin-sdk`, `react` and
 syntax in the bundle would be a parse error.
 
 ```bash
-node --test src/*.test.mjs          # 68 tests: logic, components, animations
-node --test harness/integration.test.mjs   # 15 tests: register(), events, toggles
-python3 -m unittest discover -s dashboard -p 'test_*.py'   # 8 tests: backend route
+node --test src/*.test.mjs          # logic, components, animations
+node --test harness/integration.test.mjs   # register(), events, toggles
+python3 -m unittest discover -s dashboard -p 'test_*.py'   # backend route
 node scripts/preview.mjs            # writes preview.html
 ```
 

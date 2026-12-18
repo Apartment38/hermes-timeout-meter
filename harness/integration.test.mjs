@@ -78,6 +78,8 @@ test('bundle shape and register defaults', async (t) => {
     sendRing: true,
     preset: 'four',
     slots: ['accent', 'green', 'yellow', 'red'],
+    sendPreset: 'four',
+    sendSlots: ['accent', 'green', 'yellow', 'red'],
     timeoutSec: 600,
     hideWaitingMessage: false,
     showModelInChip: true,
@@ -172,6 +174,41 @@ test('toggling chatChip off removes the composer.top contribution', async () => 
   inst.setSettings({ enabled: false });
   assert.equal(count('composer.top'), 0);
   assert.equal(count('composer.actions'), 0);
+  env.dispose();
+});
+
+test('send ring customization is stored separately from the waiting ring', async () => {
+  const { env, inst, clock } = await startEnv();
+  inst.setSettings({
+    slots: ['green', 'green', 'green', 'green'],
+    sendSlots: ['red', 'red', 'red', 'red'],
+  });
+  let s = inst.settings();
+  assert.deepEqual(s.slots, ['green', 'green', 'green', 'green']);
+  assert.deepEqual(s.sendSlots, ['red', 'red', 'red', 'red']);
+
+  env.emit('clarify.request', {
+    session_id: 'sess-1',
+    payload: { prompt_id: 'p-send', question: 'Q', timeout_s: 600 },
+  });
+  await clock.advance(300000);
+  const model = inst.__test.model();
+  assert.equal(model.color, 'green', 'waiting/chip ring uses its own slots');
+  assert.equal(model.sendColor, 'red', 'send ring uses its own slots');
+
+  inst.setSettings({ sendPreset: 'two' });
+  s = inst.settings();
+  assert.equal(s.sendPreset, 'two');
+  assert.deepEqual(s.sendSlots, ['accent', 'accent', 'accent', 'red']);
+  assert.deepEqual(s.slots, ['green', 'green', 'green', 'green'], 'waiting slots untouched');
+  assert.equal(s.preset, 'four', 'waiting preset untouched');
+
+  inst.setSettings({ preset: 'solid' });
+  s = inst.settings();
+  assert.equal(s.preset, 'solid');
+  assert.deepEqual(s.slots, ['accent', 'accent', 'accent', 'accent']);
+  assert.equal(s.sendPreset, 'two', 'send preset untouched');
+  assert.deepEqual(s.sendSlots, ['accent', 'accent', 'accent', 'red'], 'send slots untouched');
   env.dispose();
 });
 

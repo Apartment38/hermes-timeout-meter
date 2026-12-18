@@ -581,6 +581,25 @@ test('waitingSvg orbit-track emits dotted track with wt-otrack class', () => {
   assert.ok(svg.indexOf('stroke-dasharray') !== -1, 'orbit-track has dasharray');
 });
 
+test('waitingSvg phase-drives pulse-track opacity from nowMs (no CSS restart)', () => {
+  const a = CORE.waitingSvg({ size: 20, stroke: 2, fraction: 0.75, anim: 'pulse-track', color: 'accent', nowMs: 0 });
+  const b = CORE.waitingSvg({ size: 20, stroke: 2, fraction: 0.75, anim: 'pulse-track', color: 'accent', nowMs: 1000 });
+  assert.equal(a.indexOf('<style>'), -1, 'no <style> when phase-driven');
+  assert.equal(a.indexOf('wt-ptrack'), -1, 'no CSS class when phase-driven');
+  assert.notEqual(a, b, 'opacity advances with the clock');
+  assert.match(a, /opacity="0\.25"/);
+  assert.match(b, /opacity="1"/);
+});
+
+test('waitingSvg phase-drives orbit-track dash offset from nowMs', () => {
+  const a = CORE.waitingSvg({ size: 20, stroke: 2, fraction: 0.6, anim: 'orbit-track', color: 'accent', nowMs: 0 });
+  const b = CORE.waitingSvg({ size: 20, stroke: 2, fraction: 0.6, anim: 'orbit-track', color: 'accent', nowMs: 2000 });
+  assert.equal(a.indexOf('<style>'), -1, 'no <style> when phase-driven');
+  assert.equal(a.indexOf('wt-otrack'), -1, 'no CSS class when phase-driven');
+  assert.notEqual(a, b, 'dash offset advances with the clock');
+  assert.ok(b.indexOf('stroke-dashoffset="-28.274"') !== -1, 'half an orbit shifts by half the circumference');
+});
+
 test('workingSvg/waitingSvg never interpolate hostile input', () => {
   for (const svgFn of [CORE.workingSvg, CORE.waitingSvg]) {
     const opts = { size: 18, color: '<script>alert(1)</script>', anim: 'spinner' };

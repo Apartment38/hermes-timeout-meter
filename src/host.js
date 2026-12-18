@@ -10,6 +10,10 @@ const WT_HOST = (() => {
     sendRing: true,
     preset: 'four',
     slots: ['accent', 'green', 'yellow', 'red'],
+    // The ring drawn around the send button keeps its own preset and band
+    // colours so it can be styled separately from the waiting/chip ring.
+    sendPreset: 'four',
+    sendSlots: ['accent', 'green', 'yellow', 'red'],
     // Fade duration for a wait that reports `waiting`. It mirrors the real
     // deadline, `agent.clarify_timeout`: on start (and on Refresh in the
     // settings page) the host reads that value back with config.get and
@@ -75,6 +79,16 @@ const WT_HOST = (() => {
       slots: Array.isArray(base.slots) && base.slots.length === 4
         ? base.slots.slice(0, 4)
         : DEFAULT_SETTINGS.slots.slice(),
+      // Older stored settings have no send-ring keys: start the send ring from
+      // the waiting ring's current preset/slots so its look does not jump.
+      sendPreset: typeof base.sendPreset === 'string'
+        ? base.sendPreset
+        : (typeof base.preset === 'string' ? base.preset : DEFAULT_SETTINGS.sendPreset),
+      sendSlots: Array.isArray(base.sendSlots) && base.sendSlots.length === 4
+        ? base.sendSlots.slice(0, 4)
+        : (Array.isArray(base.slots) && base.slots.length === 4
+          ? base.slots.slice(0, 4)
+          : DEFAULT_SETTINGS.sendSlots.slice()),
       timeoutSec: Number.isFinite(Number(base.timeoutSec))
         ? Math.min(Math.max(Number(base.timeoutSec), 0), 86400)
         : DEFAULT_SETTINGS.timeoutSec,
@@ -203,8 +217,15 @@ const WT_HOST = (() => {
         const fromPreset = presetSlots(next.preset);
         if (fromPreset) next.slots = fromPreset;
       }
+      if (patch && patch.sendPreset && !patch.sendSlots) {
+        const fromSendPreset = presetSlots(next.sendPreset);
+        if (fromSendPreset) next.sendSlots = fromSendPreset;
+      }
       if (core.PRESETS && !core.PRESETS[next.preset]) {
         next.preset = core.DEFAULT_PRESET || DEFAULT_SETTINGS.preset;
+      }
+      if (core.PRESETS && !core.PRESETS[next.sendPreset]) {
+        next.sendPreset = core.DEFAULT_PRESET || DEFAULT_SETTINGS.sendPreset;
       }
       const secs = Number(next.timeoutSec);
       next.timeoutSec = Number.isFinite(secs) && secs >= 0 ? Math.min(secs, 86400) : DEFAULT_SETTINGS.timeoutSec;
@@ -256,11 +277,14 @@ const WT_HOST = (() => {
         : null;
       const text = isFn(core.chipText) ? core.chipText(wait, at) : fallbackChipText(wait, at);
       let color = 'accent';
-      if (fraction != null && isFn(core.slotColor)) {
+      let sendColor = 'accent';
+      if (isFn(core.slotColor)) {
         try {
-          color = core.slotColor(settings.slots, fraction);
+          if (fraction != null) color = core.slotColor(settings.slots, fraction);
+          sendColor = core.slotColor(settings.sendSlots || settings.slots, fraction == null ? 1 : fraction);
         } catch (err) {
           color = 'accent';
+          sendColor = 'accent';
         }
       }
       return Object.assign({}, text, {
@@ -270,6 +294,7 @@ const WT_HOST = (() => {
         reason: wait.reason || '',
         fraction: fraction == null ? null : fraction,
         color: color,
+        sendColor: sendColor,
         source: wait.source,
         onDismiss: dismissCurrent,
       });

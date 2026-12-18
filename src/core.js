@@ -424,10 +424,13 @@ const WT_CORE = (() => {
   }
 
   /**
-   * waitingSvg({ size, stroke, fraction, anim, color, trackColor, animate })
+   * waitingSvg({ size, stroke, fraction, anim, color, trackColor, animate, nowMs })
    * Returns SVG markup for the waiting (determinate countdown ring) with the
    * selected track animation. When anim is not 'fade-ring', the track circle
    * gets an extra animation (pulse opacity, or slow orbit).
+   * `nowMs` (optional) drives that track animation from the clock so repeated
+   * repaints advance it instead of restarting a CSS keyframe; without it the
+   * SVG carries the stylesheet form and static geometry.
    * fraction 0..1 sweeping clockwise from 12 o'clock; fraction null = full.
    */
   function waitingSvg(opts) {
@@ -440,6 +443,8 @@ const WT_CORE = (() => {
     const track = resolveTrackColor(o.trackColor);
     const gapDeg = clampNum(o.gapDeg, 0, 180, 0);
     const animate = o.animate !== false;
+    const hasPhase = o.nowMs !== undefined && o.nowMs !== null && isFiniteNumber(o.nowMs);
+    const nowMs = hasPhase ? o.nowMs : 0;
     const r = Math.max(0.5, Math.round(((size - stroke) / 2) * 1000) / 1000);
     const c = size / 2;
     const circ = 2 * Math.PI * r;
@@ -461,29 +466,35 @@ const WT_CORE = (() => {
 
     // Track circle — may carry an animation
     if (anim === 'pulse-track') {
-      if (animate) {
+      if (animate && !hasPhase) {
         out.push(
           '<style>.wt-ptrack{animation:wt-pulse 2s ease-in-out infinite}</style>'
         );
       }
+      const pulsePhase = hasPhase
+        ? 0.25 + 0.75 * (1 - Math.cos(((nowMs % 2000) / 2000) * 2 * Math.PI)) / 2
+        : 0.25;
       out.push(
-        '<circle class="wt-ptrack" cx="' + cx + '" cy="' + cx + '" r="' + rr + '" fill="none" stroke="' + track +
-          '" stroke-width="' + sw + '" stroke-linecap="round"/>'
+        '<circle' + (hasPhase ? '' : ' class="wt-ptrack"') + ' cx="' + cx + '" cy="' + cx + '" r="' + rr +
+          '" fill="none" stroke="' + track + '" stroke-width="' + sw + '" stroke-linecap="round"' +
+          (hasPhase ? ' opacity="' + num(pulsePhase) + '"' : '') + '/>'
       );
     } else if (anim === 'orbit-track') {
       // Dotted track that slowly orbits behind the solid arc
       const dotCount = 8;
       const dotLen = circ * 0.04;
       const gapLen = (circ - dotLen * dotCount) / dotCount;
-      if (animate) {
+      const orbitPhase = hasPhase ? ((nowMs % 4000) / 4000) : 0;
+      if (animate && !hasPhase) {
         out.push(
           '<style>.wt-otrack{animation:wt-orbit 4s linear infinite}</style>'
         );
       }
       out.push(
-        '<circle class="wt-otrack" cx="' + cx + '" cy="' + cx + '" r="' + rr + '" fill="none" stroke="' + track +
-          '" stroke-width="' + sw + '" stroke-linecap="round"' +
-          ' stroke-dasharray="' + num(dotLen) + ' ' + num(gapLen) + '" stroke-dashoffset="0" opacity="0.35"/>'
+        '<circle' + (hasPhase ? '' : ' class="wt-otrack"') + ' cx="' + cx + '" cy="' + cx + '" r="' + rr +
+          '" fill="none" stroke="' + track + '" stroke-width="' + sw + '" stroke-linecap="round"' +
+          ' stroke-dasharray="' + num(dotLen) + ' ' + num(gapLen) + '"' +
+          ' stroke-dashoffset="' + num(-circ * orbitPhase) + '" opacity="0.35"/>'
       );
     } else {
       // Fade-ring (default): standard faint track

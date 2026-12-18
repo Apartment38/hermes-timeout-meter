@@ -86,6 +86,21 @@ const CORE = {
       '</svg>'
     );
   },
+  workingSvg(opts) {
+    const o = opts || {};
+    return (
+      '<svg data-size="' + (o.size || 16) + '" data-kind="working" data-anim="' + o.anim + '">' +
+      '<circle stroke="' + resolveColor(o.color) + '" /></svg>'
+    );
+  },
+  waitingSvg(opts) {
+    const o = opts || {};
+    return (
+      '<svg data-size="' + (o.size || 16) + '" data-kind="waiting" data-anim="' + o.anim +
+      '" data-fraction="' + o.fraction + '" data-now="' + (o.nowMs === undefined || o.nowMs === null ? 'none' : 'set') + '">' +
+      '<circle stroke="' + resolveColor(o.color) + '" /></svg>'
+    );
+  },
   chipText(wait, nowMs) {
     return {
       title: wait && wait.kind === 'approval' ? 'Approval needed' : 'Waiting on you',
@@ -181,20 +196,32 @@ test('SettingsPage: four colour inputs with band labels, token selects and hex b
   };
   const tree = ui.SettingsPage({ settings, setSettings() {} });
 
-  const colorInputs = findAll(tree, (n) => byType('input')(n) && n.props.type === 'color');
-  assert.equal(colorInputs.length, 4, 'expected four <input type="color">');
+  const colorInputs = findAll(
+    tree,
+    (n) => byType('input')(n) && n.props.type === 'color' && n.props['data-wt-hex'] !== undefined
+  );
+  assert.equal(colorInputs.length, 4, 'expected four waiting-ring <input type="color">');
   assert.deepEqual(colorInputs.map((i) => i.props['data-wt-hex']), [0, 1, 2, 3]);
   // Token slot -> control placeholder; hex slot -> the actual hex.
   assert.equal(colorInputs[0].props.value, '#808080');
   assert.equal(colorInputs[1].props.value, '#00ff88');
   for (const input of colorInputs) assert.equal(input.type, 'input');
 
-  const selects = findAll(tree, byType('select'));
+  const sendColorInputs = findAll(
+    tree,
+    (n) => byType('input')(n) && n.props.type === 'color' && n.props['data-wt-send-hex'] !== undefined
+  );
+  assert.equal(sendColorInputs.length, 4, 'expected four send-ring <input type="color">');
+  assert.deepEqual(sendColorInputs.map((i) => i.props['data-wt-send-hex']), [0, 1, 2, 3]);
+
+  const selects = findAll(tree, (n) => isElement(n) && n.props['data-wt-token'] !== undefined);
   assert.equal(selects.length, 4);
   for (const sel of selects) {
     const values = findAll(sel, byType('option')).map((o) => o.props.value);
     TOKENS.forEach((t) => assert.ok(values.indexOf(t) !== -1, 'select exposes token ' + t));
   }
+  const sendSelects = findAll(tree, (n) => isElement(n) && n.props['data-wt-send-token'] !== undefined);
+  assert.equal(sendSelects.length, 4, 'send ring has its own four token selects');
 
   const text = allText(tree);
   ['100-75%', '75-50%', '50-25%', '25-0%'].forEach((label) => {
@@ -212,11 +239,11 @@ test('SettingsPage: slot edits and switch toggles write through setSettings', ()
   const settings = { slots: ['accent', 'green', 'yellow', 'red'], preset: 'four', chatChip: true, sendRing: true };
   const tree = ui.SettingsPage({ settings, setSettings: (s) => calls.push(s) });
 
-  const selects = findAll(tree, byType('select'));
+  const selects = findAll(tree, (n) => isElement(n) && n.props['data-wt-token'] !== undefined);
   selects[2].props.onChange({ target: { value: 'red' } });
   assert.deepEqual(calls[0].slots, ['accent', 'green', 'red', 'red']);
 
-  const colorInputs = findAll(tree, (n) => byType('input')(n) && n.props.type === 'color');
+  const colorInputs = findAll(tree, (n) => isElement(n) && n.props['data-wt-hex'] !== undefined);
   colorInputs[0].props.onChange({ target: { value: '#123456' } });
   assert.deepEqual(calls[1].slots, ['#123456', 'green', 'yellow', 'red']);
 
@@ -279,6 +306,345 @@ test('SettingsPage: hostile slot value never reaches markup', () => {
   assert.equal(html.indexOf('<img'), -1);
   // Preview sits at 62% -> band 1 (75-50%) -> the untouched 'green' slot.
   assert.ok(html.indexOf('var(--ui-green)') !== -1);
+});
+
+test('SettingsPage: live previews for both working and waiting animations', () => {
+  const animCore = Object.assign({}, CORE, {
+    WORKING_ANIMS: {
+      'marching-ring': { label: 'Marching Ring' },
+      'spinner': { label: 'Spinner' },
+      'orbit': { label: 'Orbit' }
+    },
+    WAITING_ANIMS: {
+      'fade-ring': { label: 'Fade Ring' },
+      'pulse-track': { label: 'Pulse Track' },
+      'orbit-track': { label: 'Orbit Track' }
+    },
+    DEFAULT_WORKING_ANIM: 'marching-ring',
+    DEFAULT_WAITING_ANIM: 'fade-ring',
+    workingSvg(opts) {
+      const o = opts || {};
+      return '<svg data-kind="working" data-anim="' + o.anim + '" data-size="' + o.size + '"></svg>';
+    },
+    waitingSvg(opts) {
+      const o = opts || {};
+      return '<svg data-kind="waiting" data-anim="' + o.anim + '" data-size="' + o.size +
+        '" data-fraction="' + o.fraction + '"></svg>';
+    }
+  });
+  const ui = makeUI({ CORE: animCore });
+  const calls = [];
+  const settings = {
+    slots: ['accent', 'green', 'yellow', 'red'],
+    workingAnim: 'spinner',
+    waitingAnim: 'pulse-track'
+  };
+  const tree = ui.SettingsPage({ settings, setSettings: (s) => calls.push(s) });
+
+  const rows = findAll(tree, (n) => isElement(n) && n.props['data-wt-anim-selector'] !== undefined);
+  assert.deepEqual(rows.map((r) => r.props['data-wt-anim-selector']), ['workingAnim', 'waitingAnim']);
+
+  const parts = rows.map((row) => {
+    const list = row.props.children;
+    return {
+      select: list.find((c) => isElement(c) && c.type === 'select'),
+      preview: list.find((c) => isElement(c) && c.type === ui.AnimPreview)
+    };
+  });
+  assert.ok(parts[0].select && parts[0].preview, 'working row has select + preview');
+  assert.ok(parts[1].select && parts[1].preview, 'waiting row has select + preview');
+
+  const workingEl = parts[0].preview.type(parts[0].preview.props);
+  const waitingEl = parts[1].preview.type(parts[1].preview.props);
+  assert.equal(workingEl.props['data-wt-anim-preview'], 'working');
+  assert.equal(workingEl.props['data-wt-anim-name'], 'spinner');
+  assert.match(workingEl.props.dangerouslySetInnerHTML.__html, /data-kind="working"/);
+  assert.match(workingEl.props.dangerouslySetInnerHTML.__html, /data-anim="spinner"/);
+  assert.match(workingEl.props.dangerouslySetInnerHTML.__html, /data-size="28"/);
+  assert.equal(waitingEl.props['data-wt-anim-preview'], 'waiting');
+  assert.equal(waitingEl.props['data-wt-anim-name'], 'pulse-track');
+  assert.match(waitingEl.props.dangerouslySetInnerHTML.__html, /data-kind="waiting"/);
+  assert.match(waitingEl.props.dangerouslySetInnerHTML.__html, /data-anim="pulse-track"/);
+
+  // The big 15s band preview follows the selected waiting animation too.
+  const big = findAll(tree, (n) => isElement(n) && n.type === ui.AnimatedPreview)[0];
+  assert.equal(big.props.waitingAnim, 'pulse-track');
+  const bigEl = big.type(big.props);
+  assert.match(bigEl.props.dangerouslySetInnerHTML.__html, /data-kind="waiting"[^>]*data-anim="pulse-track"|data-anim="pulse-track"/);
+
+  // Changing a dropdown writes the picked animation through setSettings.
+  parts[1].select.props.onChange({ target: { value: 'orbit-track' } });
+  assert.equal(calls[0].waitingAnim, 'orbit-track');
+  parts[0].select.props.onChange({ target: { value: 'bogus' } });
+  assert.equal(calls[1].workingAnim, 'spinner', 'unknown selection keeps the current value');
+});
+
+test('SettingsPage: unknown animation settings fall back to the defaults in previews', () => {
+  const animCore = Object.assign({}, CORE, {
+    WORKING_ANIMS: { 'marching-ring': { label: 'Marching Ring' }, 'spinner': { label: 'Spinner' } },
+    WAITING_ANIMS: { 'fade-ring': { label: 'Fade Ring' }, 'pulse-track': { label: 'Pulse Track' } },
+    DEFAULT_WORKING_ANIM: 'marching-ring',
+    DEFAULT_WAITING_ANIM: 'fade-ring',
+    workingSvg(opts) {
+      return '<svg data-kind="working" data-anim="' + (opts || {}).anim + '"></svg>';
+    },
+    waitingSvg(opts) {
+      return '<svg data-kind="waiting" data-anim="' + (opts || {}).anim + '"></svg>';
+    }
+  });
+  const ui = makeUI({ CORE: animCore });
+  const tree = ui.SettingsPage({
+    settings: { slots: ['accent', 'green', 'yellow', 'red'], workingAnim: 'bogus', waitingAnim: null },
+    setSettings() {}
+  });
+  const previews = findAll(tree, (n) => isElement(n) && n.type === ui.AnimPreview);
+  assert.deepEqual(previews.map((p) => p.props.kind), ['working', 'waiting']);
+  assert.deepEqual(previews.map((p) => p.props.anim), ['marching-ring', 'fade-ring']);
+});
+
+test('AnimPreview ticks the selected working and waiting animations and stops on cleanup', () => {
+  const animCore = Object.assign({}, CORE, {
+    WORKING_ANIMS: { 'marching-ring': { label: 'Marching Ring' }, 'spinner': { label: 'Spinner' } },
+    WAITING_ANIMS: { 'fade-ring': { label: 'Fade Ring' }, 'pulse-track': { label: 'Pulse Track' } },
+    DEFAULT_WORKING_ANIM: 'marching-ring',
+    DEFAULT_WAITING_ANIM: 'fade-ring',
+    workingSvg(opts) {
+      const o = opts || {};
+      return '<svg data-kind="working" data-anim="' + o.anim + '" data-phase="' + o.phase + '"></svg>';
+    },
+    waitingSvg(opts) {
+      const o = opts || {};
+      return '<svg data-kind="waiting" data-anim="' + o.anim + '" data-fraction="' + o.fraction +
+        '" data-now="' + (o.nowMs === undefined || o.nowMs === null ? 'none' : 'set') + '"></svg>';
+    }
+  });
+  let effectFn = null;
+  const ui = makeUI({
+    CORE: animCore,
+    useRef(initial) { return { current: initial === undefined ? null : initial }; },
+    useEffect(fn) { effectFn = fn; }
+  });
+
+  const saved = {
+    document: globalThis.document,
+    now: Date.now,
+    setInterval: globalThis.setInterval,
+    clearInterval: globalThis.clearInterval
+  };
+  let nowMs = 0;
+  let intervalFn = null;
+  let intervalMs = null;
+  try {
+    globalThis.document = {};
+    Date.now = () => nowMs;
+    globalThis.setInterval = (fn, ms) => { intervalFn = fn; intervalMs = ms; return 111; };
+    globalThis.clearInterval = () => {};
+
+    const workEl = ui.AnimPreview({ kind: 'working', anim: 'spinner', slots: ['accent', 'green', 'yellow', 'red'] });
+    const workRef = workEl.props.ref;
+    workRef.current = { innerHTML: '' };
+    const cleanupWork = effectFn();
+    assert.equal(intervalMs, 100);
+    assert.match(workRef.current.innerHTML, /data-kind="working"/);
+    assert.match(workRef.current.innerHTML, /data-anim="spinner"/);
+    assert.match(workRef.current.innerHTML, /data-phase="0"/);
+    nowMs = 750;
+    intervalFn();
+    assert.match(workRef.current.innerHTML, /data-phase="0\.5"/);
+    cleanupWork();
+    const frozen = workRef.current.innerHTML;
+    nowMs = 1200;
+    intervalFn();
+    assert.equal(workRef.current.innerHTML, frozen, 'working preview stops after cleanup');
+
+    nowMs = 0;
+    const waitEl = ui.AnimPreview({ kind: 'waiting', anim: 'pulse-track', slots: ['accent', 'green', 'yellow', 'red'] });
+    const waitRef = waitEl.props.ref;
+    waitRef.current = { innerHTML: '' };
+    const cleanupWait = effectFn();
+    assert.match(waitRef.current.innerHTML, /data-kind="waiting"/);
+    assert.match(waitRef.current.innerHTML, /data-anim="pulse-track"/);
+    assert.match(waitRef.current.innerHTML, /data-fraction="1"/);
+    assert.match(waitRef.current.innerHTML, /data-now="set"/);
+    nowMs = 7500;
+    intervalFn();
+    assert.match(waitRef.current.innerHTML, /data-fraction="0\.5"/);
+    cleanupWait();
+    const frozenWait = waitRef.current.innerHTML;
+    nowMs = 9000;
+    intervalFn();
+    assert.equal(waitRef.current.innerHTML, frozenWait, 'waiting preview stops after cleanup');
+  } finally {
+    globalThis.document = saved.document;
+    Date.now = saved.now;
+    globalThis.setInterval = saved.setInterval;
+    globalThis.clearInterval = saved.clearInterval;
+  }
+});
+
+test('SettingsPage: ring around send has its own preset, colours and preview', () => {
+  const ui = makeUI();
+  const calls = [];
+  const settings = {
+    slots: ['green', 'yellow', 'yellow', 'red'],
+    preset: 'three',
+    sendSlots: ['#112233', 'accent', 'green', 'yellow'],
+    sendPreset: 'solid',
+    sendRing: true
+  };
+  const tree = ui.SettingsPage({ settings, setSettings: (s) => calls.push(s) });
+
+  const section = findAll(tree, (n) => isElement(n) && n.props['data-wt-send-ring-section'] === true)[0];
+  assert.ok(section, 'send ring section present');
+  assert.equal(section.props['aria-disabled'], false);
+  assert.equal(section.props['data-wt-send-ring-disabled'], false);
+  assert.equal(section.props.style.opacity, 1);
+  const switches = findAll(tree, (n) => isElement(n) && n.props.key === 'switches')[0];
+  const switchChildren = switches.props.children;
+  const sendRowAt = switchChildren.findIndex((c) => isElement(c) && c.props['data-wt-row'] === 'sendRing');
+  assert.ok(sendRowAt !== -1, 'Ring around send switch present');
+  assert.equal(switchChildren[sendRowAt + 1], section, 'send ring section sits directly below its toggle');
+  const controls = findAll(tree, (n) => isElement(n) && n.props['data-wt-send-ring-controls'] === true)[0];
+  assert.ok(controls);
+  assert.equal(controls.props.style.display, 'flex');
+  assert.equal(controls.props['aria-hidden'], false);
+
+  const previewWrap = findAll(tree, (n) => isElement(n) && n.props['data-wt-send-preview'] === true)[0];
+  assert.ok(previewWrap, 'send ring preview present');
+  const previewEl = previewWrap.props.children[0];
+  assert.equal(previewEl.type, ui.SendRingPreview, 'send ring preview is the animated component');
+  assert.deepEqual(previewEl.props.slots, ['#112233', 'accent', 'green', 'yellow']);
+  const realNow = Date.now;
+  let renderedPreview;
+  Date.now = () => 0;
+  try { renderedPreview = previewEl.type(previewEl.props); } finally { Date.now = realNow; }
+  const ringLayer = findAll(renderedPreview, (n) => isElement(n) && n.props['data-wt-send-ring-layer'] === true)[0];
+  const previewHtml = ringLayer.props.dangerouslySetInnerHTML.__html;
+  assert.ok(previewHtml.indexOf('<svg') === 0);
+  assert.match(previewHtml, /data-size="38"/);
+  assert.ok(previewHtml.indexOf('#112233') !== -1, 'preview uses the send ring slot 0');
+  assert.equal(previewHtml.indexOf('var(--ui-green)'), -1, 'waiting ring slot 0 is not used');
+
+  // Preset buttons only touch sendPreset/sendSlots.
+  const sendPresets = findAll(tree, (n) => isElement(n) && n.props['data-wt-send-preset'] !== undefined);
+  assert.deepEqual(sendPresets.map((b) => b.props['data-wt-send-preset']), ['solid', 'two', 'three', 'four']);
+  assert.equal(sendPresets[0].props['aria-pressed'], true);
+  sendPresets[1].props.onClick();
+  assert.equal(calls[0].sendPreset, 'two');
+  assert.deepEqual(calls[0].sendSlots, ['accent', 'accent', 'accent', 'red']);
+  assert.deepEqual(calls[0].slots, settings.slots, 'waiting slots untouched');
+  assert.equal(calls[0].preset, 'three', 'waiting preset untouched');
+
+  // Send token select writes sendSlots only.
+  const sendToken2 = findAll(tree, (n) => isElement(n) && n.props['data-wt-send-token'] === 2)[0];
+  sendToken2.props.onChange({ target: { value: 'red' } });
+  assert.deepEqual(calls[1].sendSlots, ['#112233', 'accent', 'red', 'yellow']);
+  assert.deepEqual(calls[1].slots, settings.slots);
+
+  // Send hex input writes sendSlots only.
+  const sendHex0 = findAll(tree, (n) => isElement(n) && n.props['data-wt-send-hex'] === 0)[0];
+  sendHex0.props.onChange({ target: { value: '#abcdef' } });
+  assert.deepEqual(calls[2].sendSlots, ['#abcdef', 'accent', 'green', 'yellow']);
+  assert.deepEqual(calls[2].slots, settings.slots);
+
+  // Waiting ring preset edits leave the send ring alone.
+  const waitPreset = findAll(tree, (n) => isElement(n) && n.props['data-wt-preset'] !== undefined)[0];
+  waitPreset.props.onClick();
+  assert.equal(calls[3].preset, 'solid');
+  assert.deepEqual(calls[3].slots, ['accent', 'accent', 'accent', 'accent']);
+  assert.equal(calls[3].sendPreset, settings.sendPreset);
+  assert.deepEqual(calls[3].sendSlots, settings.sendSlots);
+});
+
+test('SettingsPage: ring around send section collapses and greys out when disabled', () => {
+  const ui = makeUI();
+  const base = {
+    slots: ['accent', 'green', 'yellow', 'red'],
+    sendSlots: ['accent', 'green', 'yellow', 'red'],
+    preset: 'four',
+    sendPreset: 'four'
+  };
+
+  const offTree = ui.SettingsPage({ settings: Object.assign({}, base, { sendRing: false }), setSettings() {} });
+  const offSection = findAll(offTree, (n) => isElement(n) && n.props['data-wt-send-ring-section'] === true)[0];
+  assert.equal(offSection.props['aria-disabled'], true);
+  assert.equal(offSection.props['data-wt-send-ring-disabled'], true);
+  assert.equal(offSection.props.style.opacity, 0.45, 'section is greyed out');
+  const offControls = findAll(offTree, (n) => isElement(n) && n.props['data-wt-send-ring-controls'] === true)[0];
+  assert.equal(offControls.props.style.display, 'none', 'controls are collapsed');
+  assert.equal(offControls.props.style.pointerEvents, 'none');
+  assert.equal(offControls.props['aria-hidden'], true);
+  assert.equal(offControls.props['data-wt-collapsed'], true);
+  const hint = findAll(offTree, (n) => isElement(n) && n.props['data-wt-send-ring-hint'] === true);
+  assert.equal(hint.length, 1);
+  assert.match(allText(hint[0]), /Disabled/);
+  // The waiting ring preview/controls stay visible.
+  assert.equal(findAll(offTree, (n) => isElement(n) && n.props['data-wt-preview'] === true).length, 1);
+
+  const onTree = ui.SettingsPage({ settings: Object.assign({}, base, { sendRing: true }), setSettings() {} });
+  const onSection = findAll(onTree, (n) => isElement(n) && n.props['data-wt-send-ring-section'] === true)[0];
+  assert.equal(onSection.props['aria-disabled'], false);
+  assert.equal(onSection.props.style.opacity, 1);
+  const onControls = findAll(onTree, (n) => isElement(n) && n.props['data-wt-send-ring-controls'] === true)[0];
+  assert.equal(onControls.props.style.display, 'flex');
+  assert.equal(onControls.props['aria-hidden'], false);
+  assert.equal(findAll(onTree, (n) => isElement(n) && n.props['data-wt-send-ring-hint'] === true).length, 0);
+});
+
+test('SendRingPreview loops 1 -> 0 over 15s with send-ring slots and stops on cleanup', () => {
+  let effectFn = null;
+  const ui = makeUI({
+    useRef(initial) { return { current: initial === undefined ? null : initial }; },
+    useEffect(fn) { effectFn = fn; }
+  });
+  const saved = {
+    document: globalThis.document,
+    now: Date.now,
+    setInterval: globalThis.setInterval,
+    clearInterval: globalThis.clearInterval
+  };
+  let nowMs = 0;
+  let intervalFn = null;
+  let intervalMs = null;
+  try {
+    globalThis.document = {};
+    Date.now = () => nowMs;
+    globalThis.setInterval = (fn, ms) => { intervalFn = fn; intervalMs = ms; return 222; };
+    globalThis.clearInterval = () => {};
+
+    const el = ui.SendRingPreview({
+      slots: ['#112233', 'green', 'yellow', 'red'],
+      waitingAnim: 'fade-ring'
+    });
+    const ringLayer = findAll(el, (n) => isElement(n) && n.props['data-wt-send-ring-layer'] === true)[0];
+    const ringRef = ringLayer.props.ref;
+    ringRef.current = { innerHTML: '' };
+    const cleanup = effectFn();
+    assert.equal(intervalMs, 100);
+    assert.match(ringRef.current.innerHTML, /data-size="38"/);
+    assert.match(ringRef.current.innerHTML, /data-fraction="1"/);
+    assert.ok(ringRef.current.innerHTML.indexOf('#112233') !== -1);
+
+    nowMs = 7500;
+    intervalFn();
+    assert.match(ringRef.current.innerHTML, /data-fraction="0\.5"/);
+    assert.ok(ringRef.current.innerHTML.indexOf('var(--ui-yellow)') !== -1, 'band 2 uses send slot 2');
+
+    nowMs = 15000;
+    intervalFn();
+    assert.match(ringRef.current.innerHTML, /data-fraction="1"/, 'wraps to full');
+
+    cleanup();
+    const frozen = ringRef.current.innerHTML;
+    nowMs = 22500;
+    intervalFn();
+    assert.equal(ringRef.current.innerHTML, frozen, 'no ticks after cleanup');
+  } finally {
+    globalThis.document = saved.document;
+    Date.now = saved.now;
+    globalThis.setInterval = saved.setInterval;
+    globalThis.clearInterval = saved.clearInterval;
+  }
 });
 
 test('AnimatedPreview loops fraction 1 -> 0 over 15s and stops on cleanup', () => {
@@ -645,7 +1011,15 @@ test('SendRing: measures the submit button, paints a ring anchored to itself, cl
   });
 
   try {
-    const tree = ui.SendRing({ model: { fraction: 0.5, slots: ['accent', 'green', 'yellow', 'red'] } });
+    const tree = ui.SendRing({
+      model: {
+        fraction: 0.5,
+        slots: ['accent', 'green', 'yellow', 'red'],
+        color: 'green',
+        sendColor: 'red',
+        waitingAnim: 'pulse-track'
+      }
+    });
     assert.ok(tree);
     assert.equal(typeof effectRun, 'function', 'effect mounted');
     assert.equal(observed, anchor, 'ResizeObserver watches the anchor');
@@ -655,6 +1029,10 @@ test('SendRing: measures the submit button, paints a ring anchored to itself, cl
     scheduled(1000);
     assert.ok(overlay.innerHTML.indexOf('<svg') === 0, 'ring markup written into the overlay');
     assert.match(overlay.innerHTML, /data-size="36"/);
+    assert.match(overlay.innerHTML, /data-kind="waiting"/, 'waiting track animation selected');
+    assert.match(overlay.innerHTML, /data-anim="pulse-track"/, 'send ring uses the waiting animation');
+    assert.ok(overlay.innerHTML.indexOf('var(--ui-red)') !== -1, 'send ring uses sendColor');
+    assert.equal(overlay.innerHTML.indexOf('var(--ui-green)'), -1, 'waiting-ring color is not used');
     assert.equal(overlay.style.width, '36px');
     assert.equal(overlay.style.height, '36px');
     assert.equal(overlay.style.opacity, '1');
