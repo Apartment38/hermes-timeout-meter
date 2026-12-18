@@ -87,6 +87,7 @@ test('bundle shape and register defaults', async (t) => {
     idleAnim: 'none',
     idleColor: 'accent',
     waitingAnim: 'fade-ring',
+    chipAnimSize: 18,
     chipAnimSide: 'right',
     chipTimerSide: 'right',
     showWaitingTimer: true,
@@ -292,14 +293,15 @@ test('working/idle animation settings persist and idle animation activates when 
   assert.equal(model.color, '#aa66ff');
   assert.equal(model.sendColor, '#aa66ff');
 
-  // Enabling showIdleTimer + left layout populates elapsed idle time and side flags.
-  inst.setSettings({ showIdleTimer: true, chipAnimSide: 'left', chipTimerSide: 'left' });
+  // Enabling showIdleTimer + left layout + custom size populates elapsed idle time and layout flags.
+  inst.setSettings({ showIdleTimer: true, chipAnimSide: 'left', chipTimerSide: 'left', chipAnimSize: 30 });
   await clock.advance(5040);
   model = inst.__test.model();
   assert.equal(model.time, '0:05');
   assert.equal(model.showIdleTimer, true);
   assert.equal(model.chipAnimSide, 'left');
   assert.equal(model.chipTimerSide, 'left');
+  assert.equal(model.chipAnimSize, 30);
 
   // Busy turn takes priority and uses workingAnim + workingColor.
   env.setSessions([{ id: 'sess-1', status: 'working' }]);

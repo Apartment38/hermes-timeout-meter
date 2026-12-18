@@ -345,6 +345,13 @@ test('SettingsPage + ChatChip: animation side, timer side, and per-state timer t
   timerLeft.props.onClick();
   assert.equal(calls[1].chipTimerSide, 'left');
 
+  // Animation size slider writes chipAnimSize and scales the ChatChip ring.
+  const sizeInput = findAll(tree, (n) => isElement(n) && n.props['data-wt-chip-anim-size'] === true)[0];
+  assert.ok(sizeInput, 'animation size range input present');
+  assert.equal(sizeInput.props.value, 18);
+  sizeInput.props.onChange({ target: { value: '32' } });
+  assert.equal(calls[2].chipAnimSize, 32);
+
   // ChatChip default (right/right): [tone, title, detail, time, ring, dismiss]
   const baseModel = {
     kind: 'clarify',
@@ -379,9 +386,12 @@ test('SettingsPage + ChatChip: animation side, timer side, and per-state timer t
   assert.equal(findAll(idleOff, (n) => isElement(n) && n.props['data-wt-time'] === true).length, 0, 'idle timer hidden when off');
 
   const idleOn = ui.ChatChip({
-    model: { kind: 'idle', title: 'Idle', detail: '', time: '0:05', fraction: null, tone: 'ok', idleAnim: 'spinner', showIdleTimer: true, chipTimerSide: 'left' }
+    model: { kind: 'idle', title: 'Idle', detail: '', time: '0:05', fraction: null, tone: 'ok', idleAnim: 'spinner', showIdleTimer: true, chipTimerSide: 'left', chipAnimSize: 32 }
   });
   assert.deepEqual(idleOn.props.children.map((c) => c.props.key), ['tone', 'title', 'time', 'spacer', 'ring', 'dismiss']);
+  const sizedRing = findAll(idleOn, (n) => isElement(n) && n.props['data-wt-ring'] === true)[0];
+  assert.equal(sizedRing.props.style.width, '32px');
+  assert.match(sizedRing.props.dangerouslySetInnerHTML.__html, /data-size="32"/);
 });
 
 test('SettingsPage: hostile slot value never reaches markup', () => {

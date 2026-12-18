@@ -223,6 +223,7 @@ Settings persist per profile through the plugin's own storage namespace. Default
   "idleAnim": "none",
   "idleColor": "accent",
   "waitingAnim": "fade-ring",
+  "chipAnimSize": 18,
   "chipAnimSide": "right",
   "chipTimerSide": "right",
   "showWaitingTimer": true,

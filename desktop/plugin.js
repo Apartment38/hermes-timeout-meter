@@ -1486,6 +1486,74 @@ const WT_UI = (function () {
         });
       }
 
+      var animSizeVal = isNum(Number(settings.chipAnimSize)) && Number(settings.chipAnimSize) >= 12
+        ? Math.min(Math.max(Math.round(Number(settings.chipAnimSize)), 12), 48)
+        : 18;
+
+      var animSizeRow = jsx('div', {
+        key: 'chipAnimSize',
+        'data-wt-row': 'chipAnimSize',
+        style: {
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: '12px',
+          minWidth: 0
+        },
+        children: [
+          jsx('div', {
+            key: 'label',
+            style: { display: 'flex', flexDirection: 'column', gap: '2px', minWidth: 0 },
+            children: [
+              jsx('span', {
+                key: 't',
+                style: { fontSize: '13px', color: 'var(--ui-text-primary)' },
+                children: 'Animation size'
+              }),
+              jsx('span', {
+                key: 'h',
+                style: { fontSize: '11px', color: 'var(--ui-text-tertiary)' },
+                children: 'Diameter of the animation inside the chip (12–48px)'
+              })
+            ]
+          }),
+          jsx('div', {
+            key: 'ctrl',
+            style: { display: 'flex', alignItems: 'center', gap: '8px', flex: '0 0 auto' },
+            children: [
+              jsx('input', {
+                key: 'range',
+                type: 'range',
+                min: 12,
+                max: 48,
+                step: 2,
+                value: animSizeVal,
+                'aria-label': 'Chip animation size in pixels',
+                'data-wt-chip-anim-size': true,
+                onChange: function (ev) {
+                  var raw = Number(ev && ev.target ? ev.target.value : animSizeVal);
+                  var clamped = isNum(raw) ? Math.min(Math.max(Math.round(raw), 12), 48) : 18;
+                  patch({ chipAnimSize: clamped });
+                },
+                style: { width: '96px', cursor: 'pointer' }
+              }),
+              jsx('span', {
+                key: 'val',
+                'data-wt-chip-anim-size-value': true,
+                style: {
+                  fontFamily: MONO,
+                  fontSize: '11px',
+                  color: 'var(--ui-text-secondary)',
+                  minWidth: '30px',
+                  textAlign: 'right'
+                },
+                children: String(animSizeVal) + 'px'
+              })
+            ]
+          })
+        ]
+      });
+
       /* ---- preset row ---- */
       function presetButtonsFor(activePreset, dataAttr, pick) {
         var list = names.concat(['custom']);
@@ -1977,6 +2045,7 @@ const WT_UI = (function () {
                 ]
               }),
               sideRow('chipAnimSide', 'Animation position', 'Left replaces the status dot; right sits at the end', 'data-wt-chip-anim-side'),
+              animSizeRow,
               sideRow('chipTimerSide', 'Timer position', 'Left sits right after the status; right sits at the end', 'data-wt-chip-timer-side'),
               switchRow('showWaitingTimer', 'Waiting timer', 'Show countdown/elapsed timer while waiting', true),
               switchRow('showWorkingTimer', 'Working timer', 'Show elapsed timer while working', true),
@@ -2189,9 +2258,13 @@ const WT_UI = (function () {
         : info.fraction === null
           ? (model.workingColor || modelColor(model, 1))
           : modelColor(model, info.fraction);
+      var animSize = isNum(Number(model.chipAnimSize)) && Number(model.chipAnimSize) >= 12
+        ? Math.min(Math.max(Math.round(Number(model.chipAnimSize)), 12), 48)
+        : 18;
+      var animStroke = Math.max(1.5, Math.round((animSize / 9) * 10) / 10);
       var svg = ringMarkup(
-        18,
-        2,
+        animSize,
+        animStroke,
         info.fraction,
         chipColor,
         info.fraction === null,
@@ -2212,7 +2285,7 @@ const WT_UI = (function () {
         key: 'ring',
         'data-wt-ring': true,
         'aria-hidden': true,
-        style: { flex: '0 0 auto', width: '18px', height: '18px', display: 'inline-block' },
+        style: { flex: '0 0 auto', width: animSize + 'px', height: animSize + 'px', display: 'inline-block' },
         dangerouslySetInnerHTML: { __html: svg }
       });
 
@@ -2859,7 +2932,8 @@ const WT_HOST = (() => {
     idleColor: 'accent',
     // Animation preset for the waiting (countdown) state.
     waitingAnim: 'fade-ring',
-    // Chip layout: animation and timer placement ('left' | 'right', default 'right').
+    // Chip layout: animation size (px), animation/timer placement ('left' | 'right', default 'right').
+    chipAnimSize: 18,
     chipAnimSide: 'right',
     chipTimerSide: 'right',
     // Per-state timer visibility in the chat chip.
@@ -2956,6 +3030,9 @@ const WT_HOST = (() => {
       idleAnim: validIdle ? base.idleAnim : DEFAULT_SETTINGS.idleAnim,
       idleColor: cleanColor(base.idleColor, DEFAULT_SETTINGS.idleColor),
       waitingAnim: validWaiting ? base.waitingAnim : DEFAULT_SETTINGS.waitingAnim,
+      chipAnimSize: Number.isFinite(Number(base.chipAnimSize))
+        ? Math.min(Math.max(Math.round(Number(base.chipAnimSize)), 12), 48)
+        : DEFAULT_SETTINGS.chipAnimSize,
       chipAnimSide: base.chipAnimSide === 'left' ? 'left' : 'right',
       chipTimerSide: base.chipTimerSide === 'left' ? 'left' : 'right',
       showWaitingTimer: base.showWaitingTimer !== false,
@@ -3244,6 +3321,7 @@ const WT_HOST = (() => {
         model.idleAnim = activeSettings.idleAnim;
         model.idleColor = activeSettings.idleColor;
         model.waitingAnim = activeSettings.waitingAnim;
+        model.chipAnimSize = activeSettings.chipAnimSize;
         model.chipAnimSide = activeSettings.chipAnimSide;
         model.chipTimerSide = activeSettings.chipTimerSide;
         model.showWaitingTimer = activeSettings.showWaitingTimer !== false;

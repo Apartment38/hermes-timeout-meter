@@ -32,7 +32,8 @@ const WT_HOST = (() => {
     idleColor: 'accent',
     // Animation preset for the waiting (countdown) state.
     waitingAnim: 'fade-ring',
-    // Chip layout: animation and timer placement ('left' | 'right', default 'right').
+    // Chip layout: animation size (px), animation/timer placement ('left' | 'right', default 'right').
+    chipAnimSize: 18,
     chipAnimSide: 'right',
     chipTimerSide: 'right',
     // Per-state timer visibility in the chat chip.
@@ -129,6 +130,9 @@ const WT_HOST = (() => {
       idleAnim: validIdle ? base.idleAnim : DEFAULT_SETTINGS.idleAnim,
       idleColor: cleanColor(base.idleColor, DEFAULT_SETTINGS.idleColor),
       waitingAnim: validWaiting ? base.waitingAnim : DEFAULT_SETTINGS.waitingAnim,
+      chipAnimSize: Number.isFinite(Number(base.chipAnimSize))
+        ? Math.min(Math.max(Math.round(Number(base.chipAnimSize)), 12), 48)
+        : DEFAULT_SETTINGS.chipAnimSize,
       chipAnimSide: base.chipAnimSide === 'left' ? 'left' : 'right',
       chipTimerSide: base.chipTimerSide === 'left' ? 'left' : 'right',
       showWaitingTimer: base.showWaitingTimer !== false,
@@ -417,6 +421,7 @@ const WT_HOST = (() => {
         model.idleAnim = activeSettings.idleAnim;
         model.idleColor = activeSettings.idleColor;
         model.waitingAnim = activeSettings.waitingAnim;
+        model.chipAnimSize = activeSettings.chipAnimSize;
         model.chipAnimSide = activeSettings.chipAnimSide;
         model.chipTimerSide = activeSettings.chipTimerSide;
         model.showWaitingTimer = activeSettings.showWaitingTimer !== false;
