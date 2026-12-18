@@ -584,10 +584,12 @@ test('SettingsPage: unknown animation settings fall back to the defaults in prev
     setSettings() {}
   });
   const previews = findAll(tree, (n) => isElement(n) && n.type === ui.AnimPreview);
-  assert.deepEqual(previews.map((p) => p.props.kind), ['working', 'idle', 'waiting']);
-  assert.deepEqual(previews.map((p) => p.props.anim), ['marching-ring', 'none', 'fade-ring']);
-  // Idle preview with 'none' renders empty markup.
-  const idleRendered = previews[1].type(previews[1].props);
+  assert.deepEqual(previews.map((p) => p.props.kind), ['send-working', 'working', 'idle', 'waiting']);
+  assert.deepEqual(previews.map((p) => p.props.anim), ['none', 'marching-ring', 'none', 'fade-ring']);
+  // Send-working and idle previews with 'none' render empty markup.
+  const sendWorkRendered = previews[0].type(previews[0].props);
+  assert.equal(sendWorkRendered.props.dangerouslySetInnerHTML.__html, '');
+  const idleRendered = previews[2].type(previews[2].props);
   assert.equal(idleRendered.props.dangerouslySetInnerHTML.__html, '');
 });
 
@@ -745,6 +747,19 @@ test('SettingsPage: ring around send has its own preset, colours and preview', (
   assert.deepEqual(calls[3].slots, ['accent', 'accent', 'accent', 'accent']);
   assert.equal(calls[3].sendPreset, settings.sendPreset);
   assert.deepEqual(calls[3].sendSlots, settings.sendSlots);
+
+  // Working ring selector lives inside Ring around send, defaults to 'none',
+  // offers only ring-only options, and writes sendWorkingAnim through setSettings.
+  const sendWorkSel = findAll(controls, (n) => isElement(n) && n.props['data-wt-send-working-anim'] === true)[0];
+  assert.ok(sendWorkSel, 'working ring selector present inside send ring controls');
+  assert.equal(sendWorkSel.props.value, 'none');
+  assert.deepEqual(
+    findAll(sendWorkSel, byType('option')).map((o) => o.props.value),
+    ['none', 'marching-ring', 'spinner', 'orbit', 'pulse-ring']
+  );
+  sendWorkSel.props.onChange({ target: { value: 'spinner' } });
+  assert.equal(calls[calls.length - 1].sendWorkingAnim, 'spinner');
+  assert.deepEqual(calls[calls.length - 1].slots, settings.slots, 'waiting slots untouched');
 });
 
 test('SettingsPage: ring around send section collapses and greys out when disabled', () => {
@@ -1222,6 +1237,59 @@ test('SendRing: measures the submit button, paints a ring anchored to itself, cl
 
     cleanup();
     assert.equal(observed, null, 'ResizeObserver disconnected');
+
+    // Idle models never render or start an effect on the send button (even with an idleAnim set).
+    assert.equal(
+      ui.SendRing({ model: { kind: 'idle', fraction: null, idleAnim: 'orb-flare', idleColor: '#aa66ff' } }),
+      null,
+      'SendRing returns null while idle'
+    );
+    assert.equal(cleanup, undefined, 'idle SendRing does not start rAF/ResizeObserver effect');
+
+    // Working (busy) models stay hidden by default (sendWorkingAnim: 'none') and reject non-ring anims.
+    assert.equal(
+      ui.SendRing({ model: { kind: 'busy', fraction: null, workingAnim: 'orb-flare', sendWorkingAnim: 'none' } }),
+      null,
+      'SendRing returns null while working when sendWorkingAnim is none'
+    );
+    assert.equal(
+      ui.SendRing({ model: { kind: 'busy', fraction: null, workingAnim: 'orb-flare', sendWorkingAnim: 'orb-flare' } }),
+      null,
+      'SendRing rejects non-ring working animations'
+    );
+
+    // Working (busy) model with a chosen hollow ring animation paints that ring around the stop button.
+    refs.length = 0;
+    let busyCleanup = null;
+    const busyOverlay = { style: {}, innerHTML: '' };
+    const busyUi = WT_UI.create({
+      jsx,
+      CORE,
+      useRef(initial) {
+        const ref = { current: refs.length === 0 ? portalAnchor : (refs.length === 1 ? busyOverlay : (initial === undefined ? null : initial)) };
+        refs.push(ref);
+        return ref;
+      },
+      useEffect(fn) { busyCleanup = fn(); },
+      useState: (v) => [v, () => {}],
+      useMemo: (fn) => fn()
+    });
+    const busyTree = busyUi.SendRing({
+      model: {
+        kind: 'busy',
+        fraction: null,
+        workingAnim: 'orb-flare',
+        workingColor: '#3388ff',
+        sendWorkingAnim: 'spinner'
+      }
+    });
+    assert.ok(busyTree, 'SendRing renders when sendWorkingAnim is enabled');
+    scheduled(2500);
+    assert.match(busyOverlay.innerHTML, /data-kind="working"/);
+    assert.match(busyOverlay.innerHTML, /data-anim="spinner"/, 'uses sendWorkingAnim instead of chip workingAnim');
+    assert.ok(busyOverlay.innerHTML.indexOf('#3388ff') !== -1, 'uses workingColor');
+    busyCleanup();
+    assert.equal(observed, null, 'busy ResizeObserver disconnected');
   } finally {
     if (prevWindow === undefined) delete globalThis.window; else globalThis.window = prevWindow;
     if (prevDocument === undefined) delete globalThis.document; else globalThis.document = prevDocument;

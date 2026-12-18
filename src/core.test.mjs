@@ -648,6 +648,8 @@ test('video animations: all 15 grid, orb, and 3D particle options animate and re
     assert.equal(hostile.indexOf('<script'), -1, anim + ' neutralises hostile color');
     assert.ok(hostile.includes('var(--ui-accent)'), anim + ' falls back to accent for hostile color');
   }
+  assert.equal(CORE.DEFAULT_SEND_WORKING_ANIM, 'none');
+  assert.deepEqual(Object.keys(CORE.SEND_WORKING_ANIMS), ['none', 'marching-ring', 'spinner', 'orbit', 'pulse-ring']);
   assert.equal(CORE.DEFAULT_IDLE_ANIM, 'none');
   assert.ok(CORE.IDLE_ANIMS.none, 'IDLE_ANIMS has none option');
   for (const key of Object.keys(CORE.WORKING_ANIMS)) {
@@ -678,11 +680,13 @@ test('exported API surface', () => {
   assert.deepEqual(Object.keys(CORE).sort(), [
     'DEFAULT_IDLE_ANIM',
     'DEFAULT_PRESET',
+    'DEFAULT_SEND_WORKING_ANIM',
     'DEFAULT_WAITING_ANIM',
     'DEFAULT_WORKING_ANIM',
     'IDLE_ANIMS',
     'MAX_TIMEOUT_SEC',
     'PRESETS',
+    'SEND_WORKING_ANIMS',
     'TOKENS',
     'WAITING_ANIMS',
     'WORKING_ANIMS',

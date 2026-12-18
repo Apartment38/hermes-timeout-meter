@@ -10,10 +10,12 @@ const WT_HOST = (() => {
     sendRing: true,
     preset: 'four',
     slots: ['accent', 'green', 'yellow', 'red'],
-    // The ring drawn around the send button keeps its own preset and band
-    // colours so it can be styled separately from the waiting/chip ring.
+    // The ring drawn around the send button keeps its own preset, band colours,
+    // and optional working ring animation ('none' hides it while working; idle
+    // never draws over the send button).
     sendPreset: 'four',
     sendSlots: ['accent', 'green', 'yellow', 'red'],
+    sendWorkingAnim: 'none',
     // Fade duration for a wait that reports `waiting`. It mirrors the real
     // deadline, `agent.clarify_timeout`: on start (and on Refresh in the
     // settings page) the host reads that value back with config.get and
@@ -107,10 +109,17 @@ const WT_HOST = (() => {
   function cloneSettings(input, core) {
     const base = input && typeof input === 'object' ? input : {};
     const workingTable = core && core.WORKING_ANIMS ? core.WORKING_ANIMS : null;
+    const sendWorkingTable = core && core.SEND_WORKING_ANIMS ? core.SEND_WORKING_ANIMS : null;
     const idleTable = core && core.IDLE_ANIMS ? core.IDLE_ANIMS : null;
     const waitingTable = core && core.WAITING_ANIMS ? core.WAITING_ANIMS : null;
     const validWorking = typeof base.workingAnim === 'string' && base.workingAnim &&
       (!workingTable || Object.prototype.hasOwnProperty.call(workingTable, base.workingAnim));
+    const validSendWorking = typeof base.sendWorkingAnim === 'string' && base.sendWorkingAnim &&
+      (sendWorkingTable
+        ? Object.prototype.hasOwnProperty.call(sendWorkingTable, base.sendWorkingAnim)
+        : (base.sendWorkingAnim === 'none' || base.sendWorkingAnim === 'marching-ring' ||
+            base.sendWorkingAnim === 'spinner' || base.sendWorkingAnim === 'orbit' ||
+            base.sendWorkingAnim === 'pulse-ring'));
     const validIdle = typeof base.idleAnim === 'string' && base.idleAnim &&
       (base.idleAnim === 'none' ||
         (idleTable ? Object.prototype.hasOwnProperty.call(idleTable, base.idleAnim)
@@ -133,6 +142,7 @@ const WT_HOST = (() => {
         ? base.sendPreset
         : (typeof base.preset === 'string' ? base.preset : DEFAULT_SETTINGS.sendPreset),
       sendSlots: sendSlots,
+      sendWorkingAnim: validSendWorking ? base.sendWorkingAnim : DEFAULT_SETTINGS.sendWorkingAnim,
       timeoutSec: isNumericSetting(base.timeoutSec)
         ? Math.min(Math.max(Number(base.timeoutSec), 0), 86400)
         : DEFAULT_SETTINGS.timeoutSec,
@@ -437,6 +447,7 @@ const WT_HOST = (() => {
       if (model) {
         model.workingAnim = activeSettings.workingAnim;
         model.workingColor = activeSettings.workingColor;
+        model.sendWorkingAnim = activeSettings.sendWorkingAnim;
         model.idleAnim = activeSettings.idleAnim;
         model.idleColor = activeSettings.idleColor;
         model.waitingAnim = activeSettings.waitingAnim;
@@ -732,6 +743,10 @@ const WT_HOST = (() => {
     function ringView(s) {
       if (!s || !s.settings || !s.settings.enabled || !s.settings.sendRing) return null;
       if (!s.wait || !s.model || !isFn(ui.SendRing)) return null;
+      if (s.model.kind === 'idle') return null;
+      if (s.model.kind === 'busy' && (!s.settings.sendWorkingAnim || s.settings.sendWorkingAnim === 'none')) {
+        return null;
+      }
       return jsx(ui.SendRing, { model: s.model });
     }
 

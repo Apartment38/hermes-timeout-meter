@@ -296,6 +296,17 @@ const WT_CORE = (() => {
 
   const DEFAULT_WORKING_ANIM = 'marching-ring';
 
+  /** Ring-only working animation identifiers for the ring around send. */
+  const SEND_WORKING_ANIMS = {
+    'none': { label: 'None (off)' },
+    'marching-ring': { label: 'Marching Ring' },
+    'spinner': { label: 'Spinner' },
+    'orbit': { label: 'Orbit' },
+    'pulse-ring': { label: 'Pulse Ring' }
+  };
+
+  const DEFAULT_SEND_WORKING_ANIM = 'none';
+
   /** Idle animation identifiers: 'none' (off) plus every working animation. */
   const IDLE_ANIMS = Object.assign({ none: { label: 'None (off)' } }, WORKING_ANIMS);
 
@@ -954,9 +965,11 @@ const WT_CORE = (() => {
     chipText,
     resolveColor,
     WORKING_ANIMS,
+    SEND_WORKING_ANIMS,
     IDLE_ANIMS,
     WAITING_ANIMS,
     DEFAULT_WORKING_ANIM,
+    DEFAULT_SEND_WORKING_ANIM,
     DEFAULT_IDLE_ANIM,
     DEFAULT_WAITING_ANIM,
     workingSvg,

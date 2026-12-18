@@ -152,17 +152,19 @@ Worth knowing before installing, in the terms the catalog asks plugins to disclo
   read-only `getBoundingClientRect()` read scoped to the `COMPOSER_AREAS.actions` row
   (`button[type="submit"]`, falling back to Portal's primary button classes
   `.portal-composer-send` / `.portal-composer-stop` / `.portal-composer-talk`), taken
-  while a wait or active animation is shown. It does not modify, click, restyle, or hide
-  any part of the app.
+  only while a wait is active (or while working if a **Working ring** animation is enabled
+  under **Ring around send**; never while idle). It does not modify, click, restyle, or
+  hide any part of the app.
 - **Mounts a small plugin-scoped stylesheet** (`<style data-wt-style="hermes-timeout-meter">`)
   into `document.head` while the plugin is active, styling only its own `[data-wt-*]`
   elements (ring stroke colour transitions, dismiss hover, keyframes, and reduced-motion
   rules). Removed cleanly when the plugin unloads or is disabled.
 - **Stores its own settings** in the app's per-plugin storage (placement booleans,
-  animation names, working/idle overlay colours, separate preset + four colour slots for
-  the waiting ring and the ring around send, chip animation size/position, timer position,
-  per-state timer toggles, and per-element chip visibility toggles). No credentials, no
-  other plugin's data, no files.
+  animation names including the optional send-button working ring `sendWorkingAnim`,
+  working/idle overlay colours, separate preset + four colour slots for the waiting ring
+  and the ring around send, chip animation size/position, timer position, per-state timer
+  toggles, and per-element chip visibility toggles). No credentials, no other plugin's
+  data, no files.
 - **Injects animated SVG markup into the chip area, send ring, and its settings previews**
   when the agent is busy, waiting, or idle (when an idle animation is selected; and beside
   each animation dropdown, looping the selected working, idle, or waiting animation). The
@@ -178,10 +180,12 @@ Worth knowing before installing, in the terms the catalog asks plugins to disclo
 ## Using it
 
 Controls live in **Settings → Plugins → Hermes Timeout Meter**: the **Ring around send**
-toggle and its customization section (live send-button ring preview, preset, and four band
-colours, independent of the waiting ring) sit at the top of the page; when **Ring around
-send** is switched off, that section collapses to a greyed-out header with its controls
-hidden. Below it sit the **Chat chip** switch, two preview buttons (**Test 15s wait** and
+toggle and its customization section (an optional **Working ring** dropdown, defaulting to
+**None (off)** with hollow ring-only options `Marching Ring`, `Spinner`, `Orbit`, and
+`Pulse Ring`, plus a live send-button ring preview, preset, and four band colours,
+independent of the waiting ring) sit at the top of the page; when **Ring around send** is
+switched off, that section collapses to a greyed-out header with its controls hidden. Below
+it sit the **Chat chip** switch, two preview buttons (**Test 15s wait** and
 **Test 15s working**), chip layout controls (animation position `Left` / `Center` /
 `Right`, animation size `12–48px`, timer position `Left` / `Right`), per-state timer
 toggles (**Waiting timer**, **Working timer**, **Idle timer**), per-element chip visibility
@@ -202,8 +206,10 @@ all the same animation options as working), and one for when it is *waiting* (co
 ring track). Working and idle animations include 5 classic ring/dot indicators plus 15
 indicators (5×5 pixel-grid waves, glowing plasma orbs, and 3D particle spheres/orbital
 rings), each customizable with a theme-token or `#rrggbb` colour overlay. Each dropdown
-has a live preview beside it, and all choices apply to both the chip and the ring around
-send.
+has a live preview beside it: waiting animations apply to both the chip and the ring
+around send, while working and idle animations render in the chat chip so filled graphics
+never cover the send button (use **Working ring** under **Ring around send** to opt into
+a hollow ring around the send/stop button while working).
 
 The preview command is the fastest way to see the timer without waiting for a real
 prompt.
@@ -219,6 +225,7 @@ Settings persist per profile through the plugin's own storage namespace. Default
   "slots": ["accent", "green", "yellow", "red"],
   "sendPreset": "four",
   "sendSlots": ["accent", "green", "yellow", "red"],
+  "sendWorkingAnim": "none",
   "timeoutSec": 600,
   "workingAnim": "marching-ring",
   "workingColor": "accent",
@@ -252,8 +259,8 @@ the same way.
 | `session.active_list` status | What is drawn |
 |---|---|
 | `waiting` | a gate: the chip counts down and the ring starts full, then fades away counter-clockwise from 12 o'clock, one percent per percent of `timeoutSec`, gone when it elapses |
-| `working` | a live turn: both rings play the selected working animation (tinted by `workingColor`) under a chip reading **Working**, with no deadline and no action needed |
-| anything else | nothing when `idleAnim` is `none`; otherwise plays the selected idle animation (tinted by `idleColor`) under a chip reading **Idle** |
+| `working` | a live turn: the chat chip plays the selected working animation (tinted by `workingColor`) under **Working**, with no deadline and no action needed; the send ring stays hidden unless a **Working ring** animation is selected under **Ring around send** |
+| anything else | nothing when `idleAnim` is `none`; otherwise the chat chip plays the selected idle animation (tinted by `idleColor`) under **Idle** (the send ring never draws while idle) |
 
 `working` is not specific to approvals. It is the state of any turn in progress, and it is
 the only state an approval ever reports, so the spin is how approvals surface: measured on

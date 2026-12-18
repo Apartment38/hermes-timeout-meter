@@ -75,12 +75,15 @@ Constraints that shape everything:
   repeated repaints do not restart CSS keyframes. Colour always goes through
   `resolveColor`. Settings shows a live preview beside each dropdown (`AnimPreview`)
   and the 15s band preview follows the selected waiting animation.
-- **Separate send-ring customization**: `sendPreset` / `sendSlots` configure the ring
-  around the send button independently of the waiting ring's `preset` / `slots`; the
-  host model carries both `color` and `sendColor`. In Settings, the **Ring around send**
-  toggle and its customization section (live `SendRingPreview`, preset row, and four
-  band-colour controls) sit at the top of the page, and collapse/grey out when
-  `sendRing` is false.
+- **Separate send-ring customization**: `sendPreset`, `sendSlots`, and `sendWorkingAnim`
+  configure the ring around the send button independently of the waiting ring's `preset` /
+  `slots` and the chip's `workingAnim` / `idleAnim`; the host model carries both `color`
+  and `sendColor`. `SendRing` never renders during `idle`, and during `working` (`busy`)
+  it stays hidden by default (`sendWorkingAnim: 'none'`) unless the user picks one of the
+  hollow perimeter ring animations (`marching-ring`, `spinner`, `orbit`, `pulse-ring`).
+  In Settings, the **Ring around send** toggle and its customization section (**Working
+  ring** selector, live `SendRingPreview`, preset row, and four band-colour controls) sit
+  at the top of the page, and collapse/grey out when `sendRing` is false.
 
 ## File ownership
 
@@ -144,10 +147,11 @@ by clamping to sane bounds. Never interpolate a raw settings string into markup.
   - a live preview ring
   - a live preview beside each animation dropdown (`AnimPreview`: working loop and
     waiting countdown with the selected track animation)
-  - a separate **Ring around send** section with a live send-button preview
-    (`SendRingPreview`), its own preset row and four band-colour controls; collapsed
-    and greyed out (`display:none`, reduced opacity, `aria-disabled`) while
-    `sendRing` is off
+  - a separate **Ring around send** section with a **Working ring** dropdown
+    (`sendWorkingAnim`, default `'none'`, ring-only options plus live preview), a live
+    send-button preview (`SendRingPreview`), its own preset row and four band-colour
+    controls; collapsed and greyed out (`display:none`, reduced opacity, `aria-disabled`)
+    while `sendRing` is off
   - `Test 15s wait` and `Test 15s working` buttons
   - chip layout controls (`chipAnimSide`, `chipAnimSize`, `chipTimerSide`), per-state timer
     switches (`showWaitingTimer`, `showWorkingTimer`, `showIdleTimer`), and per-element
@@ -169,7 +173,8 @@ by clamping to sane bounds. Never interpolate a raw settings string into markup.
   `button.portal-composer-send, button.portal-composer-stop, button.portal-composer-talk`),
   measures `getBoundingClientRect()` relative to the anchor, and renders a
   `position: absolute; pointer-events: none` SVG ring around it (size = button height + 6). Must
-  not render when `model` is null or `document` is absent (test env). Clean up rAF/ResizeObserver
+  not render when `model` is null, `model.kind === 'idle'`, `model.kind === 'busy'` with
+  `sendWorkingAnim === 'none'`, or `document` is absent (test env). Clean up rAF/ResizeObserver
   on unmount.
 - `STYLE()` returns a `jsx('style', { dangerouslySetInnerHTML })` tag carrying the keyframes,
   plugin-scoped `[data-wt-*]` rules, reduced-motion rules, and `transition: stroke 600ms ease`
@@ -184,7 +189,7 @@ by clamping to sane bounds. Never interpolate a raw settings string into markup.
 `start()`:
 1. Load settings from `ctx.storage.get('settings', DEFAULT_SETTINGS)`.
    `DEFAULT_SETTINGS` includes `enabled`, `chatChip`, `sendRing`, `preset`, `slots`,
-   `sendPreset`, `sendSlots`, `timeoutSec`, `workingAnim`, `workingColor`, `idleAnim`,
+   `sendPreset`, `sendSlots`, `sendWorkingAnim`, `timeoutSec`, `workingAnim`, `workingColor`, `idleAnim`,
    `idleColor`, `waitingAnim`, `chipAnimSize`, `chipAnimSide`, `chipTimerSide`,
    `showWaitingTimer`, `showWorkingTimer`, `showIdleTimer`, `showChipDot`,
    `showChipStatus`, `showChipDetail`, `showChipAnim`, `showChipDismiss`. `timeoutSec` mirrors

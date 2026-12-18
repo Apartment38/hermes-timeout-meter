@@ -81,6 +81,7 @@ test('bundle shape and register defaults', async (t) => {
     slots: ['accent', 'green', 'yellow', 'red'],
     sendPreset: 'four',
     sendSlots: ['accent', 'green', 'yellow', 'red'],
+    sendWorkingAnim: 'none',
     timeoutSec: 600,
     workingAnim: 'marching-ring',
     workingColor: 'accent',
@@ -328,6 +329,35 @@ test('working/idle animation settings persist and idle animation activates when 
   model = inst.__test.model();
   assert.equal(model.kind, 'idle');
   assert.equal(model.idleAnim, 'orb-halo');
+
+  // Verify composer placements: idle renders in the chip only (never the send ring);
+  // working renders in the send ring only when sendWorkingAnim is enabled.
+  const regs = [...env.registrations.values()];
+  const chipReg = regs.find((r) => r.area === 'composer.top');
+  const ringReg = regs.find((r) => r.area === 'composer.actions');
+  const view = (reg) => reg.render().type();
+  assert.ok(view(chipReg), 'idle chip renders when idleAnim is active');
+  assert.equal(view(ringReg), null, 'send ring stays hidden while idle');
+
+  env.setSessions([{ id: 'sess-1', status: 'working' }]);
+  await clock.advance(3000);
+  assert.ok(view(chipReg), 'working chip renders');
+  assert.equal(view(ringReg), null, 'send ring stays hidden while working when sendWorkingAnim is none');
+
+  // Non-ring values are rejected for sendWorkingAnim; hollow ring animations are accepted.
+  inst.setSettings({ sendWorkingAnim: 'orb-halo' });
+  assert.equal(inst.settings().sendWorkingAnim, 'none', 'non-ring sendWorkingAnim rejected');
+  assert.equal(view(ringReg), null);
+
+  inst.setSettings({ sendWorkingAnim: 'spinner' });
+  assert.equal(inst.settings().sendWorkingAnim, 'spinner');
+  const busyRingEl = view(ringReg);
+  assert.ok(busyRingEl && busyRingEl.props.model.sendWorkingAnim === 'spinner', 'send ring renders working ring when opted in');
+
+  // Returning to idle still keeps the send ring hidden even when sendWorkingAnim is set.
+  env.setSessions([{ id: 'sess-1', status: 'idle' }]);
+  await clock.advance(3000);
+  assert.equal(view(ringReg), null, 'send ring stays hidden on idle even when sendWorkingAnim is enabled');
 
   // Dismissing idle hides it until next turn or setting change.
   inst.__test.dismiss();

@@ -302,6 +302,17 @@ const WT_CORE = (() => {
 
   const DEFAULT_WORKING_ANIM = 'marching-ring';
 
+  /** Ring-only working animation identifiers for the ring around send. */
+  const SEND_WORKING_ANIMS = {
+    'none': { label: 'None (off)' },
+    'marching-ring': { label: 'Marching Ring' },
+    'spinner': { label: 'Spinner' },
+    'orbit': { label: 'Orbit' },
+    'pulse-ring': { label: 'Pulse Ring' }
+  };
+
+  const DEFAULT_SEND_WORKING_ANIM = 'none';
+
   /** Idle animation identifiers: 'none' (off) plus every working animation. */
   const IDLE_ANIMS = Object.assign({ none: { label: 'None (off)' } }, WORKING_ANIMS);
 
@@ -960,9 +971,11 @@ const WT_CORE = (() => {
     chipText,
     resolveColor,
     WORKING_ANIMS,
+    SEND_WORKING_ANIMS,
     IDLE_ANIMS,
     WAITING_ANIMS,
     DEFAULT_WORKING_ANIM,
+    DEFAULT_SEND_WORKING_ANIM,
     DEFAULT_IDLE_ANIM,
     DEFAULT_WAITING_ANIM,
     workingSvg,
@@ -1001,6 +1014,19 @@ const WT_UI = (function () {
   var PRESET_ORDER = ['solid', 'two', 'three', 'four'];
   var MONO = 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
   var DEFAULT_TOKENS = ['accent', 'green', 'yellow', 'red'];
+  var DEFAULT_SEND_WORKING_ANIMS = {
+    'none': { label: 'None (off)' },
+    'marching-ring': { label: 'Marching Ring' },
+    'spinner': { label: 'Spinner' },
+    'orbit': { label: 'Orbit' },
+    'pulse-ring': { label: 'Pulse Ring' }
+  };
+  var SEND_RING_WORKING_SET = {
+    'marching-ring': true,
+    'spinner': true,
+    'orbit': true,
+    'pulse-ring': true
+  };
   /** Accent palette swatches (from Hermes Appearance) plus white, stored as #rrggbb. */
   var ACCENT_COLORS = [
     { value: '#0302f1', label: 'blue' },
@@ -1726,13 +1752,18 @@ const WT_UI = (function () {
       var animSection = null;
       var coreAnims = typeof CORE !== 'undefined' ? CORE : {};
       var workingOpts = coreAnims.WORKING_ANIMS;
+      var sendWorkingOpts = coreAnims.SEND_WORKING_ANIMS && typeof coreAnims.SEND_WORKING_ANIMS === 'object'
+        ? coreAnims.SEND_WORKING_ANIMS
+        : DEFAULT_SEND_WORKING_ANIMS;
       var idleOpts = coreAnims.IDLE_ANIMS || (workingOpts && typeof workingOpts === 'object'
         ? Object.assign({ none: { label: 'None (off)' } }, workingOpts)
         : null);
       var waitingOpts = coreAnims.WAITING_ANIMS;
       var defaultWorking = coreAnims.DEFAULT_WORKING_ANIM || 'marching-ring';
+      var defaultSendWorking = coreAnims.DEFAULT_SEND_WORKING_ANIM || 'none';
       var defaultIdle = coreAnims.DEFAULT_IDLE_ANIM || 'none';
       var defaultWaiting = coreAnims.DEFAULT_WAITING_ANIM || 'fade-ring';
+      var currentSendWorkingAnim = animName(sendWorkingOpts, settings.sendWorkingAnim, defaultSendWorking);
       var safeWorkingColor = safeColorValue(settings.workingColor);
       var safeIdleColor = safeColorValue(settings.idleColor);
       var hasAnims = workingOpts && typeof workingOpts === 'object' && Object.keys(workingOpts).length > 0;
@@ -1947,6 +1978,61 @@ const WT_UI = (function () {
               pointerEvents: sendEnabled ? 'auto' : 'none'
             },
             children: [
+              jsx('div', {
+                key: 'send-working-anim',
+                'data-wt-send-working-row': true,
+                style: { display: 'flex', flexDirection: 'column', gap: '4px', minWidth: 0 },
+                children: [
+                  jsx('div', {
+                    key: 'row',
+                    style: { display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 },
+                    children: [
+                      jsx('span', {
+                        key: 'l',
+                        style: { fontSize: '12px', color: 'var(--ui-text-secondary)', whiteSpace: 'nowrap', minWidth: '52px' },
+                        children: 'Working ring'
+                      }),
+                      jsx('select', {
+                        key: 's',
+                        value: currentSendWorkingAnim,
+                        'aria-label': 'Ring around send working animation',
+                        'data-wt-send-working-anim': true,
+                        onChange: function (ev) {
+                          var nv = ev && ev.target ? ev.target.value : currentSendWorkingAnim;
+                          patch({ sendWorkingAnim: animName(sendWorkingOpts, nv, currentSendWorkingAnim) });
+                        },
+                        style: {
+                          flex: '1 1 auto',
+                          minWidth: 0,
+                          font: 'inherit',
+                          fontSize: '12px',
+                          padding: '3px 4px',
+                          borderRadius: '6px',
+                          border: '1px solid var(--ui-stroke-secondary)',
+                          background: 'var(--ui-bg-elevated)',
+                          color: 'var(--ui-text-primary)'
+                        },
+                        children: Object.keys(sendWorkingOpts).map(function (k) {
+                          var lbl = (sendWorkingOpts[k] && sendWorkingOpts[k].label) || k;
+                          return jsx('option', { key: k, value: k, children: lbl });
+                        })
+                      }),
+                      jsx(AnimPreview, {
+                        key: 'preview',
+                        kind: 'send-working',
+                        anim: currentSendWorkingAnim,
+                        slots: safeSendSlots,
+                        color: safeWorkingColor
+                      })
+                    ]
+                  }),
+                  jsx('span', {
+                    key: 'h',
+                    style: { fontSize: '11px', color: 'var(--ui-text-tertiary)' },
+                    children: 'Optional ring animation around the send button while working (off by default; idle never draws on the send button)'
+                  })
+                ]
+              }),
               jsx('div', {
                 key: 'send-presets',
                 style: { display: 'flex', flexDirection: 'column', gap: '6px' },
@@ -2563,7 +2649,13 @@ const WT_UI = (function () {
      */
     function AnimPreview(props) {
       var rawKind = str(props && props.kind);
-      var kind = rawKind === 'waiting' ? 'waiting' : rawKind === 'idle' ? 'idle' : 'working';
+      var kind = rawKind === 'waiting'
+        ? 'waiting'
+        : rawKind === 'idle'
+          ? 'idle'
+          : rawKind === 'send-working'
+            ? 'send-working'
+            : 'working';
       var anim = str(props && props.anim);
       var slots = safeSlotValues(props && props.slots);
       var explicitColor = props && props.color ? safeColorValue(props.color) : '';
@@ -2575,7 +2667,7 @@ const WT_UI = (function () {
         var l = live || {};
         var useSlots = l.slots || slots;
         var useAnim = l.anim || anim;
-        if (l.kind === 'idle' && useAnim === 'none') return '';
+        if ((l.kind === 'idle' || l.kind === 'send-working') && useAnim === 'none') return '';
         if (l.kind === 'waiting') {
           var frac = 1 - ((Date.now() % ANIM_PREVIEW_MS) / ANIM_PREVIEW_MS);
           return ringMarkup(
@@ -2616,7 +2708,13 @@ const WT_UI = (function () {
         return function () { alive = false; clearInterval(timer); };
       }, []);
 
-      var label = kind === 'waiting' ? 'Waiting' : kind === 'idle' ? 'Idle' : 'Working';
+      var label = kind === 'waiting'
+        ? 'Waiting'
+        : kind === 'idle'
+          ? 'Idle'
+          : kind === 'send-working'
+            ? 'Working ring'
+            : 'Working';
       return jsx('span', {
         ref: ref,
         'data-wt-anim-preview': kind,
@@ -2747,25 +2845,37 @@ const WT_UI = (function () {
       // Kept current on every render so the rAF loop never needs to re-subscribe.
       var fraction = model && isNum(model.fraction) ? clamp01(model.fraction) : null;
       var isIdle = !!(model && model.kind === 'idle');
+      var isWorking = !!(model && model.kind === 'busy');
+      var rawSendWorking = str(model && model.sendWorkingAnim);
+      var sendWorkingAnim = Object.prototype.hasOwnProperty.call(SEND_RING_WORKING_SET, rawSendWorking)
+        ? rawSendWorking
+        : 'none';
+      // Never overlay the send button while idle. While working, only draw when
+      // a hollow working ring animation is explicitly chosen under Ring around
+      // send. Waiting states keep the countdown ring (or marching-ring when an
+      // approval/clarify wait has no finite deadline).
       var sendAnim = isIdle
-        ? ((model && model.idleAnim) || 'none')
-        : fraction === null
-          ? ((model && model.workingAnim) || 'marching-ring')
-          : ((model && model.waitingAnim) || 'fade-ring');
-      var sendCol = isIdle
-        ? ((model && model.idleColor) || sendColorFor(model, 1))
-        : fraction === null
-          ? ((model && model.workingColor) || sendColorFor(model, 1))
-          : sendColorFor(model, fraction);
+        ? 'none'
+        : isWorking
+          ? sendWorkingAnim
+          : fraction === null
+            ? 'marching-ring'
+            : ((model && model.waitingAnim) || 'fade-ring');
+      var sendCol = isWorking
+        ? ((model && model.workingColor) || sendColorFor(model, 1))
+        : sendColorFor(model, fraction === null ? 1 : fraction);
+      var shouldRender = !!model && !isIdle && !(isWorking && sendAnim === 'none');
       liveRef.current = {
         fraction: fraction,
         color: sendCol,
         animate: true,
         anim: sendAnim,
-        isIdle: isIdle
+        isIdle: isIdle,
+        isWorking: isWorking,
+        hidden: !shouldRender
       };
 
-      var active = !!model && typeof document !== 'undefined';
+      var active = shouldRender && typeof document !== 'undefined';
 
       useEffect(function () {
         if (!active) return undefined;
@@ -2813,10 +2923,10 @@ const WT_UI = (function () {
           var rect = btn.getBoundingClientRect ? btn.getBoundingClientRect() : null;
           var arect = a && a.getBoundingClientRect ? a.getBoundingClientRect() : null;
           if (!rect || !arect || (!rect.width && !rect.height)) { hide(); return; }
-          var live = liveRef.current || { fraction: null, color: 'var(--ui-accent)', animate: true, anim: 'marching-ring', isIdle: false };
-          if (live.isIdle && live.anim === 'none') { hide(); return; }
+          var live = liveRef.current || { fraction: null, color: 'var(--ui-accent)', animate: true, anim: 'none', isIdle: false, isWorking: false, hidden: true };
+          if (live.hidden || live.isIdle || (live.isWorking && live.anim === 'none')) { hide(); return; }
           var size = Math.max(8, Math.round(rect.height) + 6);
-          var svg = ringMarkup(size, 3, live.fraction, live.color, true, live.anim, !live.isIdle && live.fraction !== null, 'send');
+          var svg = ringMarkup(size, 3, live.fraction, live.color, true, live.anim, !live.isIdle && !live.isWorking && live.fraction !== null, 'send');
           if (!svg) { hide(); return; }
           // Safe: `svg` comes from CORE.ringSvg, which validates colour/geometry via
           // resolveColor, and safeSvg() additionally refuses <script>/on*/javascript:.
@@ -2872,7 +2982,7 @@ const WT_UI = (function () {
         };
       }, [active]);
 
-      if (!model) return null;
+      if (!shouldRender) return null;
       if (typeof document === 'undefined') return null;
 
       return jsx('span', {
@@ -2984,10 +3094,12 @@ const WT_HOST = (() => {
     sendRing: true,
     preset: 'four',
     slots: ['accent', 'green', 'yellow', 'red'],
-    // The ring drawn around the send button keeps its own preset and band
-    // colours so it can be styled separately from the waiting/chip ring.
+    // The ring drawn around the send button keeps its own preset, band colours,
+    // and optional working ring animation ('none' hides it while working; idle
+    // never draws over the send button).
     sendPreset: 'four',
     sendSlots: ['accent', 'green', 'yellow', 'red'],
+    sendWorkingAnim: 'none',
     // Fade duration for a wait that reports `waiting`. It mirrors the real
     // deadline, `agent.clarify_timeout`: on start (and on Refresh in the
     // settings page) the host reads that value back with config.get and
@@ -3081,10 +3193,17 @@ const WT_HOST = (() => {
   function cloneSettings(input, core) {
     const base = input && typeof input === 'object' ? input : {};
     const workingTable = core && core.WORKING_ANIMS ? core.WORKING_ANIMS : null;
+    const sendWorkingTable = core && core.SEND_WORKING_ANIMS ? core.SEND_WORKING_ANIMS : null;
     const idleTable = core && core.IDLE_ANIMS ? core.IDLE_ANIMS : null;
     const waitingTable = core && core.WAITING_ANIMS ? core.WAITING_ANIMS : null;
     const validWorking = typeof base.workingAnim === 'string' && base.workingAnim &&
       (!workingTable || Object.prototype.hasOwnProperty.call(workingTable, base.workingAnim));
+    const validSendWorking = typeof base.sendWorkingAnim === 'string' && base.sendWorkingAnim &&
+      (sendWorkingTable
+        ? Object.prototype.hasOwnProperty.call(sendWorkingTable, base.sendWorkingAnim)
+        : (base.sendWorkingAnim === 'none' || base.sendWorkingAnim === 'marching-ring' ||
+            base.sendWorkingAnim === 'spinner' || base.sendWorkingAnim === 'orbit' ||
+            base.sendWorkingAnim === 'pulse-ring'));
     const validIdle = typeof base.idleAnim === 'string' && base.idleAnim &&
       (base.idleAnim === 'none' ||
         (idleTable ? Object.prototype.hasOwnProperty.call(idleTable, base.idleAnim)
@@ -3107,6 +3226,7 @@ const WT_HOST = (() => {
         ? base.sendPreset
         : (typeof base.preset === 'string' ? base.preset : DEFAULT_SETTINGS.sendPreset),
       sendSlots: sendSlots,
+      sendWorkingAnim: validSendWorking ? base.sendWorkingAnim : DEFAULT_SETTINGS.sendWorkingAnim,
       timeoutSec: isNumericSetting(base.timeoutSec)
         ? Math.min(Math.max(Number(base.timeoutSec), 0), 86400)
         : DEFAULT_SETTINGS.timeoutSec,
@@ -3411,6 +3531,7 @@ const WT_HOST = (() => {
       if (model) {
         model.workingAnim = activeSettings.workingAnim;
         model.workingColor = activeSettings.workingColor;
+        model.sendWorkingAnim = activeSettings.sendWorkingAnim;
         model.idleAnim = activeSettings.idleAnim;
         model.idleColor = activeSettings.idleColor;
         model.waitingAnim = activeSettings.waitingAnim;
@@ -3706,6 +3827,10 @@ const WT_HOST = (() => {
     function ringView(s) {
       if (!s || !s.settings || !s.settings.enabled || !s.settings.sendRing) return null;
       if (!s.wait || !s.model || !isFn(ui.SendRing)) return null;
+      if (s.model.kind === 'idle') return null;
+      if (s.model.kind === 'busy' && (!s.settings.sendWorkingAnim || s.settings.sendWorkingAnim === 'none')) {
+        return null;
+      }
       return jsx(ui.SendRing, { model: s.model });
     }
 
