@@ -32,7 +32,8 @@ const WT_HOST = (() => {
     idleColor: 'accent',
     // Animation preset for the waiting (countdown) state.
     waitingAnim: 'fade-ring',
-    // Chip layout: animation size (px), animation/timer placement ('left' | 'right', default 'right').
+    // Chip layout: animation size (px), animation placement ('left' | 'center' | 'right'),
+    // and timer placement ('left' | 'right').
     chipAnimSize: 18,
     chipAnimSide: 'right',
     chipTimerSide: 'right',
@@ -133,7 +134,7 @@ const WT_HOST = (() => {
       chipAnimSize: Number.isFinite(Number(base.chipAnimSize))
         ? Math.min(Math.max(Math.round(Number(base.chipAnimSize)), 12), 48)
         : DEFAULT_SETTINGS.chipAnimSize,
-      chipAnimSide: base.chipAnimSide === 'left' ? 'left' : 'right',
+      chipAnimSide: base.chipAnimSide === 'left' || base.chipAnimSide === 'center' ? base.chipAnimSide : 'right',
       chipTimerSide: base.chipTimerSide === 'left' ? 'left' : 'right',
       showWaitingTimer: base.showWaitingTimer !== false,
       showWorkingTimer: base.showWorkingTimer !== false,

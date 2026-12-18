@@ -333,24 +333,27 @@ test('SettingsPage + ChatChip: animation side, timer side, and per-state timer t
   const tree = ui.SettingsPage({ settings: {}, setSettings: (s) => calls.push(s) });
 
   const animLeft = findAll(tree, (n) => isElement(n) && n.props['data-wt-chip-anim-side'] === 'left')[0];
+  const animCenter = findAll(tree, (n) => isElement(n) && n.props['data-wt-chip-anim-side'] === 'center')[0];
   const animRight = findAll(tree, (n) => isElement(n) && n.props['data-wt-chip-anim-side'] === 'right')[0];
   const timerLeft = findAll(tree, (n) => isElement(n) && n.props['data-wt-chip-timer-side'] === 'left')[0];
   const timerRight = findAll(tree, (n) => isElement(n) && n.props['data-wt-chip-timer-side'] === 'right')[0];
-  assert.ok(animLeft && animRight && timerLeft && timerRight, 'left/right position buttons present');
+  assert.ok(animLeft && animCenter && animRight && timerLeft && timerRight, 'left/center/right position buttons present');
   assert.equal(animRight.props['aria-pressed'], true, 'animation defaults to right');
   assert.equal(timerRight.props['aria-pressed'], true, 'timer defaults to right');
 
   animLeft.props.onClick();
   assert.equal(calls[0].chipAnimSide, 'left');
+  animCenter.props.onClick();
+  assert.equal(calls[1].chipAnimSide, 'center');
   timerLeft.props.onClick();
-  assert.equal(calls[1].chipTimerSide, 'left');
+  assert.equal(calls[2].chipTimerSide, 'left');
 
   // Animation size slider writes chipAnimSize and scales the ChatChip ring.
   const sizeInput = findAll(tree, (n) => isElement(n) && n.props['data-wt-chip-anim-size'] === true)[0];
   assert.ok(sizeInput, 'animation size range input present');
   assert.equal(sizeInput.props.value, 18);
   sizeInput.props.onChange({ target: { value: '32' } });
-  assert.equal(calls[2].chipAnimSize, 32);
+  assert.equal(calls[3].chipAnimSize, 32);
 
   // ChatChip default (right/right): [tone, title, detail, time, ring, dismiss]
   const baseModel = {
@@ -370,6 +373,12 @@ test('SettingsPage + ChatChip: animation side, timer side, and per-state timer t
     model: Object.assign({}, baseModel, { chipAnimSide: 'left', chipTimerSide: 'left' })
   });
   assert.deepEqual(chipLeft.props.children.map((c) => c.props.key), ['ring', 'title', 'time', 'detail', 'dismiss']);
+
+  // Animation in center sits between left and right flex spacers, keeping tone dot on left.
+  const chipCenter = ui.ChatChip({
+    model: Object.assign({}, baseModel, { chipAnimSide: 'center' })
+  });
+  assert.deepEqual(chipCenter.props.children.map((c) => c.props.key), ['tone', 'title', 'detail', 'spacer-left', 'ring', 'spacer-right', 'time', 'dismiss']);
 
   // Per-state timer toggles hide/show the timer span for waiting, working, and idle.
   const waitHidden = ui.ChatChip({ model: Object.assign({}, baseModel, { showWaitingTimer: false }) });

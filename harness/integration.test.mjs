@@ -303,6 +303,9 @@ test('working/idle animation settings persist and idle animation activates when 
   assert.equal(model.chipTimerSide, 'left');
   assert.equal(model.chipAnimSize, 30);
 
+  inst.setSettings({ chipAnimSide: 'center' });
+  assert.equal(inst.__test.model().chipAnimSide, 'center');
+
   // Busy turn takes priority and uses workingAnim + workingColor.
   env.setSessions([{ id: 'sess-1', status: 'working' }]);
   await clock.advance(3000);

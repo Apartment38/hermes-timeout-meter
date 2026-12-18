@@ -1427,9 +1427,11 @@ const WT_UI = (function () {
         });
       }
 
-      function sideRow(id, label, hint, dataAttr) {
-        var cur = settings[id] === 'left' ? 'left' : 'right';
-        var buttons = ['left', 'right'].map(function (side) {
+      function sideRow(id, label, hint, dataAttr, sides) {
+        var opts = Array.isArray(sides) && sides.length ? sides : ['left', 'right'];
+        var raw = str(settings[id]);
+        var cur = opts.indexOf(raw) !== -1 ? raw : 'right';
+        var buttons = opts.map(function (side) {
           var active = cur === side;
           var btnProps = {
             key: side,
@@ -1441,7 +1443,7 @@ const WT_UI = (function () {
               patch(p);
             },
             style: buttonStyle(active),
-            children: side === 'left' ? 'Left' : 'Right'
+            children: side === 'left' ? 'Left' : side === 'center' ? 'Center' : 'Right'
           };
           btnProps[dataAttr] = side;
           return jsx('button', btnProps);
@@ -2044,7 +2046,7 @@ const WT_UI = (function () {
                   })
                 ]
               }),
-              sideRow('chipAnimSide', 'Animation position', 'Left replaces the status dot; right sits at the end', 'data-wt-chip-anim-side'),
+              sideRow('chipAnimSide', 'Animation position', 'Left replaces the status dot; center or right places it in the chip', 'data-wt-chip-anim-side', ['left', 'center', 'right']),
               animSizeRow,
               sideRow('chipTimerSide', 'Timer position', 'Left sits right after the status; right sits at the end', 'data-wt-chip-timer-side'),
               switchRow('showWaitingTimer', 'Waiting timer', 'Show countdown/elapsed timer while waiting', true),
@@ -2272,7 +2274,7 @@ const WT_UI = (function () {
         !isIdle && info.fraction !== null
       );
 
-      var animSide = model.chipAnimSide === 'left' ? 'left' : 'right';
+      var animSide = model.chipAnimSide === 'left' || model.chipAnimSide === 'center' ? model.chipAnimSide : 'right';
       var timerSide = model.chipTimerSide === 'left' ? 'left' : 'right';
       var isWorking = model.kind === 'busy';
       var showTimer = isIdle
@@ -2337,7 +2339,27 @@ const WT_UI = (function () {
         children.push(timeEl);
       }
 
-      if (effectiveDetail) {
+      if (animSide === 'center') {
+        if (effectiveDetail) {
+          children.push(jsx('span', {
+            key: 'detail',
+            'data-wt-detail': true,
+            title: effectiveDetail,
+            style: {
+              flex: '0 1 auto',
+              minWidth: 0,
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+              whiteSpace: 'nowrap',
+              color: 'var(--ui-text-secondary)'
+            },
+            children: effectiveDetail
+          }));
+        }
+        children.push(jsx('span', { key: 'spacer-left', style: { flex: '1 1 0', minWidth: 0 } }));
+        children.push(ringEl);
+        children.push(jsx('span', { key: 'spacer-right', style: { flex: '1 1 0', minWidth: 0 } }));
+      } else if (effectiveDetail) {
         children.push(jsx('span', {
           key: 'detail',
           'data-wt-detail': true,
@@ -2932,7 +2954,8 @@ const WT_HOST = (() => {
     idleColor: 'accent',
     // Animation preset for the waiting (countdown) state.
     waitingAnim: 'fade-ring',
-    // Chip layout: animation size (px), animation/timer placement ('left' | 'right', default 'right').
+    // Chip layout: animation size (px), animation placement ('left' | 'center' | 'right'),
+    // and timer placement ('left' | 'right').
     chipAnimSize: 18,
     chipAnimSide: 'right',
     chipTimerSide: 'right',
@@ -3033,7 +3056,7 @@ const WT_HOST = (() => {
       chipAnimSize: Number.isFinite(Number(base.chipAnimSize))
         ? Math.min(Math.max(Math.round(Number(base.chipAnimSize)), 12), 48)
         : DEFAULT_SETTINGS.chipAnimSize,
-      chipAnimSide: base.chipAnimSide === 'left' ? 'left' : 'right',
+      chipAnimSide: base.chipAnimSide === 'left' || base.chipAnimSide === 'center' ? base.chipAnimSide : 'right',
       chipTimerSide: base.chipTimerSide === 'left' ? 'left' : 'right',
       showWaitingTimer: base.showWaitingTimer !== false,
       showWorkingTimer: base.showWorkingTimer !== false,
