@@ -149,8 +149,23 @@ Worth knowing before installing, in the terms the catalog asks plugins to disclo
 - **Measures the composer's send button** to position the ring around it: one bounding-box
   read, taken while a wait is active. It does not modify, click, restyle or hide any part
   of the app.
-- **Stores its own settings** in the app's per-plugin storage (two booleans, a preset
+- **Injects CSS to hide "Waiting for &lt;model&gt;" when the toggle is on.** When you enable
+  `hideWaitingMessage`, the plugin sets `data-wt-hide-waiting="true"` on `<body>` and its
+  injected stylesheet applies `display:none!important` to core status rows
+  (`[data-slot="aui_response-loading"]`, `[data-slot="aui_turn-activity"]`). The data
+  attribute and stylesheet are removed when the plugin unloads or disables the toggle.
+  This is cosmetic only — it never modifies core components, JavaScript, or React state.
+  The toggle defaults OFF so no DOM changes happen without your explicit choice.
+- **Reads the model name from `host.state.model`** while the chip is showing a busy turn,
+  and displays it as the chip's detail text when the `showModelInChip` toggle is on. No
+  config writes, no persistent storage for this value.
+- **Stores its own settings** in the app's per-plugin storage (four booleans, a preset
   and four colour slots). No credentials, no other plugin's data, no files.
+- **Injects animated SVG markup into the chip area** when the agent is busy or waiting.
+  The SVG for each animation type is self-contained (geometry + colour-resolved `<style>`
+  keyframes) and mounted via `dangerouslySetInnerHTML` — all colour and geometry input
+  goes through the `resolveColor` guard that only allows theme tokens (`accent`, `green`,
+  `yellow`, `red`) or `#rrggbb` hex values; everything else falls back to `accent`.
 - **No shell commands, no network fetches, no telemetry, no background processes.**
   Every timer and listener is registered through the plugin context and released when
   the plugin unloads or you disable it.
@@ -168,7 +183,12 @@ blocking the composer:
 
 - `Hermes Timeout Meter: toggle chat chip`
 - `Hermes Timeout Meter: toggle send ring`
+- `Hermes Timeout Meter: toggle hide waiting message`
+- `Hermes Timeout Meter: toggle show model in chip`
 - `Hermes Timeout Meter: preview a 15s wait`
+
+The settings page also includes two dropdowns to choose **loading animations**: one for
+when the agent is *working* and one for when it's *waiting* (countdown ring track).
 
 The preview command is the fastest way to see the timer without waiting for a real
 prompt.
@@ -180,9 +200,13 @@ Settings persist per profile through the plugin's own storage namespace. Default
   "enabled": true,
   "chatChip": true,
   "sendRing": true,
+  "hideWaitingMessage": false,
+  "showModelInChip": true,
   "preset": "four",
   "slots": ["accent", "green", "yellow", "red"],
-  "timeoutSec": 600
+  "timeoutSec": 600,
+  "workingAnim": "marching-ring",
+  "waitingAnim": "fade-ring"
 }
 ```
 
@@ -245,8 +269,8 @@ one plain ESM file that may import only `@hermes/plugin-sdk`, `react` and
 syntax in the bundle would be a parse error.
 
 ```bash
-node --test src/*.test.mjs          # 50 tests: logic, components
-node --test harness/integration.test.mjs   # 19 tests: register(), events, toggles
+node --test src/*.test.mjs          # 68 tests: logic, components, animations
+node --test harness/integration.test.mjs   # 15 tests: register(), events, toggles
 python3 -m unittest discover -s dashboard -p 'test_*.py'   # 8 tests: backend route
 node scripts/preview.mjs            # writes preview.html
 ```

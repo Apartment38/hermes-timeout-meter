@@ -268,6 +268,249 @@ const WT_CORE = (() => {
     return out.join('');
   }
 
+  /* -------------------------------------------------------------- animations */
+
+  /** Working animation identifiers (indeterminate, for busy/thinking state). */
+  const WORKING_ANIMS = {
+    'marching-ring': { label: 'Marching Ring' },
+    'spinner': { label: 'Spinner' },
+    'orbit': { label: 'Orbit' },
+    'pulse-ring': { label: 'Pulse Ring' },
+    'bounce-dots': { label: 'Bounce Dots' }
+  };
+
+  const DEFAULT_WORKING_ANIM = 'marching-ring';
+
+  /** Waiting animation identifiers (determinate, for countdown ring track). */
+  const WAITING_ANIMS = {
+    'fade-ring': { label: 'Fade Ring' },
+    'pulse-track': { label: 'Pulse Track' },
+    'orbit-track': { label: 'Orbit Track' }
+  };
+
+  const DEFAULT_WAITING_ANIM = 'fade-ring';
+
+  /**
+   * workingSvg({ size, stroke, anim, color, trackColor, phase })
+   * Returns SVG markup for the selected working (indeterminate) animation.
+   * `phase` is a 0..1 value for the current position within one animation cycle,
+   * so the animation can be driven by the host clock instead of CSS keyframes
+   * (used when the caller passes a phase — no <style> emitted in that case).
+   * Every geometry input is clamped; every colour goes through the guard.
+   */
+  function workingSvg(opts) {
+    const o = opts && typeof opts === 'object' ? opts : {};
+    const anim = typeof o.anim === 'string' && WORKING_ANIMS[o.anim] ? o.anim : DEFAULT_WORKING_ANIM;
+    const size = clampNum(o.size, 8, 512, 18);
+    const strokeFallback = Math.max(1, Math.round(size * 0.14 * 1000) / 1000);
+    const stroke = clampNum(o.stroke, 0.5, size / 2, strokeFallback);
+    const color = resolveColor(o.color);
+    const track = resolveTrackColor(o.trackColor);
+    const hasPhase = o.phase !== undefined && o.phase !== null && isFiniteNumber(o.phase);
+    const phase = hasPhase ? ((o.phase % 1) + 1) % 1 : 0;
+    const animate = o.animate !== false;
+    const r = Math.max(0.5, Math.round(((size - stroke) / 2) * 1000) / 1000);
+    const c = size / 2;
+    const circ = 2 * Math.PI * r;
+    const cx = num(c);
+    const rr = num(r);
+    const sw = num(stroke);
+    const out = [];
+
+    out.push(
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + num(size) + ' ' + num(size) +
+        '" width="' + num(size) + '" height="' + num(size) + '" aria-hidden="true" focusable="false">'
+    );
+
+    if (anim === 'marching-ring') {
+      const dash = circ * INDETERMINATE_DASH_SHARE;
+      if (animate && !hasPhase) {
+        out.push(
+          '<style>.wt-march{animation:wt-march ' + INDETERMINATE_SECONDS +
+            ' linear infinite}</style>'
+        );
+      }
+      out.push(
+        '<circle cx="' + cx + '" cy="' + cx + '" r="' + rr + '" fill="none" stroke="' + track +
+          '" stroke-width="' + sw + '" stroke-linecap="round" opacity="0.35"/>',
+        '<circle class="' + (!hasPhase ? 'wt-march' : '') + '" cx="' + cx + '" cy="' + cx + '" r="' + rr +
+          '" fill="none" stroke="' + color + '" stroke-width="' + sw +
+          '" stroke-linecap="round" transform="rotate(-90 ' + cx + ' ' + cx + ')"' +
+          ' stroke-dasharray="' + num(dash) + ' ' + num(circ - dash) + '"' +
+          ' stroke-dashoffset="' + num(-circ * phase) + '"/>'
+      );
+    } else if (anim === 'spinner') {
+      // Track: faint full circle
+      out.push(
+        '<circle cx="' + cx + '" cy="' + cx + '" r="' + rr + '" fill="none" stroke="' + track +
+          '" stroke-width="' + sw + '" stroke-linecap="round" opacity="0.25"/>'
+      );
+      // Arc: 75% of the circumference sweeping so it looks like a spinning arc
+      const arcDash = circ * 0.75;
+      if (animate && !hasPhase) {
+        out.push(
+          '<style>.wt-spin{animation:wt-spin 1.2s steps(29) infinite}</style>'
+        );
+      }
+      out.push(
+        '<circle class="' + (!hasPhase ? 'wt-spin' : '') + '" cx="' + cx + '" cy="' + cx + '" r="' + rr +
+          '" fill="none" stroke="' + color + '" stroke-width="' + sw +
+          '" stroke-linecap="round" transform="rotate(-90 ' + cx + ' ' + cx + ')"' +
+          ' stroke-dasharray="' + num(arcDash) + ' ' + num(circ - arcDash) + '"' +
+          ' stroke-dashoffset="' + num(-circ * phase) + '"/>'
+      );
+    } else if (anim === 'orbit') {
+      // Dotted ring: many small dashes orbiting
+      const dotCount = 12;
+      const dotLen = circ * 0.08;
+      const gapLen = (circ - dotLen * dotCount) / dotCount;
+      if (animate && !hasPhase) {
+        out.push(
+          '<style>.wt-orbit{animation:wt-orbit 2.2s steps(53) infinite}</style>'
+        );
+      }
+      out.push(
+        '<circle class="' + (!hasPhase ? 'wt-orbit' : '') + '" cx="' + cx + '" cy="' + cx + '" r="' + rr +
+          '" fill="none" stroke="' + color + '" stroke-width="' + sw +
+          '" stroke-linecap="round" transform="rotate(-90 ' + cx + ' ' + cx + ')"' +
+          ' stroke-dasharray="' + num(dotLen) + ' ' + num(gapLen) + '"' +
+          ' stroke-dashoffset="' + num(-circ * phase) + '"/>'
+      );
+    } else if (anim === 'pulse-ring') {
+      // Full ring that pulses opacity
+      if (animate && !hasPhase) {
+        out.push(
+          '<style>@keyframes wt-pulse{0%,100%{opacity:0.25}50%{opacity:1}}.wt-pulse{animation:wt-pulse 1.5s ease-in-out infinite}</style>'
+        );
+      }
+      const pulsePhase = hasPhase ? 0.25 + 0.75 * (1 - Math.cos(phase * 2 * Math.PI)) / 2 : 0.25;
+      out.push(
+        '<circle cx="' + cx + '" cy="' + cx + '" r="' + rr + '" fill="none" stroke="' + color +
+          '" stroke-width="' + sw + '" stroke-linecap="round"' +
+          ' opacity="' + num(pulsePhase) + '" class="' + (!hasPhase ? 'wt-pulse' : '') + '"/>'
+      );
+    } else if (anim === 'bounce-dots') {
+      // Three dots bouncing vertically
+      const dotR = Math.max(1, Math.round(stroke * 0.7 * 1000) / 1000);
+      const spacing = size / 4;
+      const midY = size / 2;
+      const dotC = resolveColor(o.color);
+      if (animate && !hasPhase) {
+        out.push(
+          '<style>' +
+            '@keyframes wt-bounce1{0%,100%{transform:translateY(0)}50%{transform:translateY(-3px)}}' +
+            '@keyframes wt-bounce2{0%,100%{transform:translateY(-3px)}50%{transform:translateY(0)}}' +
+            '@keyframes wt-bounce3{0%,100%{transform:translateY(-1.5px)}50%{transform:translateY(-4.5px)}}' +
+            '.wt-b1{animation:wt-bounce1 0.6s ease-in-out infinite}' +
+            '.wt-b2{animation:wt-bounce2 0.6s ease-in-out infinite 0.15s}' +
+            '.wt-b3{animation:wt-bounce3 0.6s ease-in-out infinite 0.3s}' +
+            '</style>'
+        );
+      }
+      [0, 1, 2].forEach(function (i) {
+        var delay = hasPhase ? (-circ * i / 3) : 0;
+        var cls = !hasPhase ? ['wt-b1', 'wt-b2', 'wt-b3'][i] : '';
+        out.push(
+          '<circle class="' + cls + '" cx="' + num(size / 2 - spacing + i * spacing) +
+            '" cy="' + num(midY) + '" r="' + num(dotR) + '" fill="' + dotC + '"' +
+            (hasPhase ? ' opacity="' + num(0.3 + 0.7 * (Math.sin(phase * 2 * Math.PI + i * 2.094) * 0.5 + 0.5)) + '"' : '') +
+            ' stroke="none"/>'
+        );
+      });
+    }
+
+    out.push('</svg>');
+    return out.join('');
+  }
+
+  /**
+   * waitingSvg({ size, stroke, fraction, anim, color, trackColor, animate })
+   * Returns SVG markup for the waiting (determinate countdown ring) with the
+   * selected track animation. When anim is not 'fade-ring', the track circle
+   * gets an extra animation (pulse opacity, or slow orbit).
+   * fraction 0..1 sweeping clockwise from 12 o'clock; fraction null = full.
+   */
+  function waitingSvg(opts) {
+    const o = opts && typeof opts === 'object' ? opts : {};
+    const anim = typeof o.anim === 'string' && WAITING_ANIMS[o.anim] ? o.anim : DEFAULT_WAITING_ANIM;
+    const size = clampNum(o.size, 8, 512, 18);
+    const strokeFallback = Math.max(1, Math.round(size * 0.14 * 1000) / 1000);
+    const stroke = clampNum(o.stroke, 0.5, size / 2, strokeFallback);
+    const color = resolveColor(o.color);
+    const track = resolveTrackColor(o.trackColor);
+    const gapDeg = clampNum(o.gapDeg, 0, 180, 0);
+    const animate = o.animate !== false;
+    const r = Math.max(0.5, Math.round(((size - stroke) / 2) * 1000) / 1000);
+    const c = size / 2;
+    const circ = 2 * Math.PI * r;
+    const cx = num(c);
+    const rr = num(r);
+    const sw = num(stroke);
+    const out = [];
+
+    let fraction = null;
+    if (o.fraction !== null && o.fraction !== undefined) {
+      if (isFiniteNumber(o.fraction)) fraction = clamp01(o.fraction);
+    }
+    if (fraction === null) fraction = 1;
+
+    out.push(
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + num(size) + ' ' + num(size) +
+        '" width="' + num(size) + '" height="' + num(size) + '" aria-hidden="true" focusable="false">'
+    );
+
+    // Track circle — may carry an animation
+    if (anim === 'pulse-track') {
+      if (animate) {
+        out.push(
+          '<style>.wt-ptrack{animation:wt-pulse 2s ease-in-out infinite}</style>'
+        );
+      }
+      out.push(
+        '<circle class="wt-ptrack" cx="' + cx + '" cy="' + cx + '" r="' + rr + '" fill="none" stroke="' + track +
+          '" stroke-width="' + sw + '" stroke-linecap="round"/>'
+      );
+    } else if (anim === 'orbit-track') {
+      // Dotted track that slowly orbits behind the solid arc
+      const dotCount = 8;
+      const dotLen = circ * 0.04;
+      const gapLen = (circ - dotLen * dotCount) / dotCount;
+      if (animate) {
+        out.push(
+          '<style>.wt-otrack{animation:wt-orbit 4s linear infinite}</style>'
+        );
+      }
+      out.push(
+        '<circle class="wt-otrack" cx="' + cx + '" cy="' + cx + '" r="' + rr + '" fill="none" stroke="' + track +
+          '" stroke-width="' + sw + '" stroke-linecap="round"' +
+          ' stroke-dasharray="' + num(dotLen) + ' ' + num(gapLen) + '" stroke-dashoffset="0" opacity="0.35"/>'
+      );
+    } else {
+      // Fade-ring (default): standard faint track
+      out.push(
+        '<circle cx="' + cx + '" cy="' + cx + '" r="' + rr + '" fill="none" stroke="' + track +
+          '" stroke-width="' + sw + '" stroke-linecap="round" opacity="0.35"/>'
+      );
+    }
+
+    // Depletion arc
+    if (fraction == null || fraction > 0) {
+      const sweep = clamp(fraction * 360 - gapDeg, 0, 360);
+      const arc = (circ * sweep) / 360;
+      if (arc > 0.01) {
+        out.push(
+          '<circle cx="' + cx + '" cy="' + cx + '" r="' + rr + '" fill="none" stroke="' + color +
+            '" stroke-width="' + sw + '" stroke-linecap="round" transform="rotate(-90 ' + cx + ' ' + cx +
+            ')" stroke-dasharray="' + num(arc) + ' ' + num(Math.max(0, circ - arc)) +
+            '" stroke-dashoffset="0"/>'
+        );
+      }
+    }
+
+    out.push('</svg>');
+    return out.join('');
+  }
+
   /* ----------------------------------------------------------------- chip text */
 
   // Titles in kind order. `gate` is a wait with a deadline taken from the poll,
@@ -328,7 +571,13 @@ const WT_CORE = (() => {
     clarifyTimeoutFromConfig,
     ringSvg,
     chipText,
-    resolveColor
+    resolveColor,
+    WORKING_ANIMS,
+    WAITING_ANIMS,
+    DEFAULT_WORKING_ANIM,
+    DEFAULT_WAITING_ANIM,
+    workingSvg,
+    waitingSvg
   };
 })();
 

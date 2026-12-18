@@ -501,12 +501,109 @@ test('clarifyTimeoutFromConfig mirrors the core resolver precedence', () => {
   assert.equal(CORE.clarifyTimeoutFromConfig(undefined), null);
 });
 
+/* ---------------------------------------------------------- animation SVG */
+
+test('workingSvg produces SVG markup for each animation type', () => {
+  const anims = Object.keys(CORE.WORKING_ANIMS);
+  assert.ok(anims.length > 0, 'at least one working animation');
+  for (const anim of anims) {
+    const svg = CORE.workingSvg({ size: 18, stroke: 2, anim, color: 'accent' });
+    assert.ok(svg.startsWith('<svg '), anim + ' starts with <svg');
+    assert.ok(svg.endsWith('</svg>'), anim + ' ends with </svg>');
+    const strokes = [...svg.matchAll(/stroke="([^"]*)"/g)].map((m) => m[1]);
+    const fills = [...svg.matchAll(/fill="([^"]*)"/g)].map((m) => m[1]);
+    const allowed = /^(var\(--ui-(accent|green|yellow|red)\)|var\(--ui-stroke-secondary\)|none|#[0-9a-f]{6})$/;
+    for (const s of strokes) {
+      assert.ok(allowed.test(s), anim + ' stroke colour safe: ' + s);
+    }
+    for (const f of fills) {
+      assert.ok(allowed.test(f), anim + ' fill colour safe: ' + f);
+    }
+  }
+});
+
+test('workingSvg defaults to marching-ring when anim is unknown', () => {
+  const svg = CORE.workingSvg({ size: 18, color: 'accent' });
+  assert.ok(svg.indexOf('wt-march') !== -1, 'defaults to marching ring');
+  const unknown = CORE.workingSvg({ size: 18, color: 'accent', anim: 'nonexistent' });
+  assert.ok(unknown.indexOf('wt-march') !== -1, 'unknown anim falls back');
+});
+
+test('workingSvg spinner produces spinner-like markup', () => {
+  const svg = CORE.workingSvg({ size: 18, stroke: 2, anim: 'spinner', color: 'accent' });
+  assert.ok(svg.indexOf('wt-spin') !== -1, 'spinner has spin class');
+  assert.ok(svg.indexOf('opacity="0.25"') !== -1, 'track is faint');
+});
+
+test('workingSvg orbit produces orbit-like markup', () => {
+  const svg = CORE.workingSvg({ size: 18, stroke: 2, anim: 'orbit', color: 'accent' });
+  assert.ok(svg.indexOf('wt-orbit') !== -1, 'orbit has orbit class');
+  assert.ok(svg.indexOf('stroke-dasharray') !== -1, 'orbit has dasharray');
+});
+
+test('workingSvg pulse-ring produces pulsing ring markup', () => {
+  const svg = CORE.workingSvg({ size: 18, stroke: 2, anim: 'pulse-ring', color: 'accent' });
+  assert.ok(svg.indexOf('wt-pulse') !== -1, 'pulse has pulse class');
+  assert.ok(svg.indexOf('opacity') !== -1, 'pulse has opacity');
+});
+
+test('workingSvg bounce-dots produces dot markup', () => {
+  const svg = CORE.workingSvg({ size: 24, stroke: 2, anim: 'bounce-dots', color: 'accent' });
+  const circles = svg.match(/<circle /g) || [];
+  assert.equal(circles.length, 3, 'three bouncing dots');
+  assert.ok(svg.indexOf('wt-b1') !== -1, 'bounce1 class');
+});
+
+test('waitingSvg produces countdown ring for each track type', () => {
+  const anims = Object.keys(CORE.WAITING_ANIMS);
+  assert.ok(anims.length > 0, 'at least one waiting animation');
+  for (const anim of anims) {
+    const svg = CORE.waitingSvg({ size: 18, stroke: 2, fraction: 0.5, anim, color: 'accent' });
+    assert.ok(svg.startsWith('<svg '), anim + ' starts with <svg');
+    assert.ok(svg.endsWith('</svg>'), anim + ' ends with </svg>');
+    assert.ok(svg.indexOf('stroke-dasharray') !== -1, anim + ' has dasharray for arc');
+  }
+});
+
+test('waitingSvg defaults to fade-ring when anim is unknown', () => {
+  const svg = CORE.waitingSvg({ size: 18, fraction: 0.5, color: 'accent' });
+  assert.ok(svg.indexOf('opacity="0.35"') !== -1, 'defaults to fade track');
+});
+
+test('waitingSvg pulse-track emits the wt-ptrack class', () => {
+  const svg = CORE.waitingSvg({ size: 18, fraction: 0.75, anim: 'pulse-track', color: 'accent' });
+  assert.ok(svg.indexOf('wt-ptrack') !== -1, 'pulse-track class present');
+});
+
+test('waitingSvg orbit-track emits dotted track with wt-otrack class', () => {
+  const svg = CORE.waitingSvg({ size: 18, fraction: 0.6, anim: 'orbit-track', color: 'accent' });
+  assert.ok(svg.indexOf('wt-otrack') !== -1, 'orbit-track class present');
+  assert.ok(svg.indexOf('stroke-dasharray') !== -1, 'orbit-track has dasharray');
+});
+
+test('workingSvg/waitingSvg never interpolate hostile input', () => {
+  for (const svgFn of [CORE.workingSvg, CORE.waitingSvg]) {
+    const opts = { size: 18, color: '<script>alert(1)</script>', anim: 'spinner' };
+    if (svgFn === CORE.waitingSvg) opts.fraction = 0.5;
+    const svg = svgFn(opts);
+    assert.equal(svg.indexOf('alert'), -1, 'no script survives');
+    assert.equal(svg.indexOf('<script'), -1, 'no tag survives');
+    // Check stroke AND fill for hostile content
+    const colourAttrs = [...svg.matchAll(/(?:stroke|fill)="([^"]*)"/g)].map((m) => m[1]);
+    for (const s of colourAttrs) assert.ok(!s.includes('<'), 'no markup in colour: ' + s);
+  }
+});
+
 test('exported API surface', () => {
   assert.deepEqual(Object.keys(CORE).sort(), [
     'DEFAULT_PRESET',
+    'DEFAULT_WAITING_ANIM',
+    'DEFAULT_WORKING_ANIM',
     'MAX_TIMEOUT_SEC',
     'PRESETS',
     'TOKENS',
+    'WAITING_ANIMS',
+    'WORKING_ANIMS',
     'bandIndex',
     'chipText',
     'clarifyTimeoutFromConfig',
@@ -515,9 +612,11 @@ test('exported API surface', () => {
     'remainingFraction',
     'resolveColor',
     'ringSvg',
-    'slotColor'
+    'slotColor',
+    'waitingSvg',
+    'workingSvg'
   ]);
-  for (const fn of ['bandIndex', 'slotColor', 'remainingFraction', 'formatClock', 'ringSvg', 'chipText', 'resolveColor', 'normalizeTimeoutSec', 'clarifyTimeoutFromConfig']) {
+  for (const fn of ['bandIndex', 'slotColor', 'remainingFraction', 'formatClock', 'ringSvg', 'chipText', 'resolveColor', 'normalizeTimeoutSec', 'clarifyTimeoutFromConfig', 'workingSvg', 'waitingSvg']) {
     assert.equal(typeof CORE[fn], 'function', fn + ' is a function');
   }
 });

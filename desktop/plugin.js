@@ -274,6 +274,249 @@ const WT_CORE = (() => {
     return out.join('');
   }
 
+  /* -------------------------------------------------------------- animations */
+
+  /** Working animation identifiers (indeterminate, for busy/thinking state). */
+  const WORKING_ANIMS = {
+    'marching-ring': { label: 'Marching Ring' },
+    'spinner': { label: 'Spinner' },
+    'orbit': { label: 'Orbit' },
+    'pulse-ring': { label: 'Pulse Ring' },
+    'bounce-dots': { label: 'Bounce Dots' }
+  };
+
+  const DEFAULT_WORKING_ANIM = 'marching-ring';
+
+  /** Waiting animation identifiers (determinate, for countdown ring track). */
+  const WAITING_ANIMS = {
+    'fade-ring': { label: 'Fade Ring' },
+    'pulse-track': { label: 'Pulse Track' },
+    'orbit-track': { label: 'Orbit Track' }
+  };
+
+  const DEFAULT_WAITING_ANIM = 'fade-ring';
+
+  /**
+   * workingSvg({ size, stroke, anim, color, trackColor, phase })
+   * Returns SVG markup for the selected working (indeterminate) animation.
+   * `phase` is a 0..1 value for the current position within one animation cycle,
+   * so the animation can be driven by the host clock instead of CSS keyframes
+   * (used when the caller passes a phase — no <style> emitted in that case).
+   * Every geometry input is clamped; every colour goes through the guard.
+   */
+  function workingSvg(opts) {
+    const o = opts && typeof opts === 'object' ? opts : {};
+    const anim = typeof o.anim === 'string' && WORKING_ANIMS[o.anim] ? o.anim : DEFAULT_WORKING_ANIM;
+    const size = clampNum(o.size, 8, 512, 18);
+    const strokeFallback = Math.max(1, Math.round(size * 0.14 * 1000) / 1000);
+    const stroke = clampNum(o.stroke, 0.5, size / 2, strokeFallback);
+    const color = resolveColor(o.color);
+    const track = resolveTrackColor(o.trackColor);
+    const hasPhase = o.phase !== undefined && o.phase !== null && isFiniteNumber(o.phase);
+    const phase = hasPhase ? ((o.phase % 1) + 1) % 1 : 0;
+    const animate = o.animate !== false;
+    const r = Math.max(0.5, Math.round(((size - stroke) / 2) * 1000) / 1000);
+    const c = size / 2;
+    const circ = 2 * Math.PI * r;
+    const cx = num(c);
+    const rr = num(r);
+    const sw = num(stroke);
+    const out = [];
+
+    out.push(
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + num(size) + ' ' + num(size) +
+        '" width="' + num(size) + '" height="' + num(size) + '" aria-hidden="true" focusable="false">'
+    );
+
+    if (anim === 'marching-ring') {
+      const dash = circ * INDETERMINATE_DASH_SHARE;
+      if (animate && !hasPhase) {
+        out.push(
+          '<style>.wt-march{animation:wt-march ' + INDETERMINATE_SECONDS +
+            ' linear infinite}</style>'
+        );
+      }
+      out.push(
+        '<circle cx="' + cx + '" cy="' + cx + '" r="' + rr + '" fill="none" stroke="' + track +
+          '" stroke-width="' + sw + '" stroke-linecap="round" opacity="0.35"/>',
+        '<circle class="' + (!hasPhase ? 'wt-march' : '') + '" cx="' + cx + '" cy="' + cx + '" r="' + rr +
+          '" fill="none" stroke="' + color + '" stroke-width="' + sw +
+          '" stroke-linecap="round" transform="rotate(-90 ' + cx + ' ' + cx + ')"' +
+          ' stroke-dasharray="' + num(dash) + ' ' + num(circ - dash) + '"' +
+          ' stroke-dashoffset="' + num(-circ * phase) + '"/>'
+      );
+    } else if (anim === 'spinner') {
+      // Track: faint full circle
+      out.push(
+        '<circle cx="' + cx + '" cy="' + cx + '" r="' + rr + '" fill="none" stroke="' + track +
+          '" stroke-width="' + sw + '" stroke-linecap="round" opacity="0.25"/>'
+      );
+      // Arc: 75% of the circumference sweeping so it looks like a spinning arc
+      const arcDash = circ * 0.75;
+      if (animate && !hasPhase) {
+        out.push(
+          '<style>.wt-spin{animation:wt-spin 1.2s steps(29) infinite}</style>'
+        );
+      }
+      out.push(
+        '<circle class="' + (!hasPhase ? 'wt-spin' : '') + '" cx="' + cx + '" cy="' + cx + '" r="' + rr +
+          '" fill="none" stroke="' + color + '" stroke-width="' + sw +
+          '" stroke-linecap="round" transform="rotate(-90 ' + cx + ' ' + cx + ')"' +
+          ' stroke-dasharray="' + num(arcDash) + ' ' + num(circ - arcDash) + '"' +
+          ' stroke-dashoffset="' + num(-circ * phase) + '"/>'
+      );
+    } else if (anim === 'orbit') {
+      // Dotted ring: many small dashes orbiting
+      const dotCount = 12;
+      const dotLen = circ * 0.08;
+      const gapLen = (circ - dotLen * dotCount) / dotCount;
+      if (animate && !hasPhase) {
+        out.push(
+          '<style>.wt-orbit{animation:wt-orbit 2.2s steps(53) infinite}</style>'
+        );
+      }
+      out.push(
+        '<circle class="' + (!hasPhase ? 'wt-orbit' : '') + '" cx="' + cx + '" cy="' + cx + '" r="' + rr +
+          '" fill="none" stroke="' + color + '" stroke-width="' + sw +
+          '" stroke-linecap="round" transform="rotate(-90 ' + cx + ' ' + cx + ')"' +
+          ' stroke-dasharray="' + num(dotLen) + ' ' + num(gapLen) + '"' +
+          ' stroke-dashoffset="' + num(-circ * phase) + '"/>'
+      );
+    } else if (anim === 'pulse-ring') {
+      // Full ring that pulses opacity
+      if (animate && !hasPhase) {
+        out.push(
+          '<style>@keyframes wt-pulse{0%,100%{opacity:0.25}50%{opacity:1}}.wt-pulse{animation:wt-pulse 1.5s ease-in-out infinite}</style>'
+        );
+      }
+      const pulsePhase = hasPhase ? 0.25 + 0.75 * (1 - Math.cos(phase * 2 * Math.PI)) / 2 : 0.25;
+      out.push(
+        '<circle cx="' + cx + '" cy="' + cx + '" r="' + rr + '" fill="none" stroke="' + color +
+          '" stroke-width="' + sw + '" stroke-linecap="round"' +
+          ' opacity="' + num(pulsePhase) + '" class="' + (!hasPhase ? 'wt-pulse' : '') + '"/>'
+      );
+    } else if (anim === 'bounce-dots') {
+      // Three dots bouncing vertically
+      const dotR = Math.max(1, Math.round(stroke * 0.7 * 1000) / 1000);
+      const spacing = size / 4;
+      const midY = size / 2;
+      const dotC = resolveColor(o.color);
+      if (animate && !hasPhase) {
+        out.push(
+          '<style>' +
+            '@keyframes wt-bounce1{0%,100%{transform:translateY(0)}50%{transform:translateY(-3px)}}' +
+            '@keyframes wt-bounce2{0%,100%{transform:translateY(-3px)}50%{transform:translateY(0)}}' +
+            '@keyframes wt-bounce3{0%,100%{transform:translateY(-1.5px)}50%{transform:translateY(-4.5px)}}' +
+            '.wt-b1{animation:wt-bounce1 0.6s ease-in-out infinite}' +
+            '.wt-b2{animation:wt-bounce2 0.6s ease-in-out infinite 0.15s}' +
+            '.wt-b3{animation:wt-bounce3 0.6s ease-in-out infinite 0.3s}' +
+            '</style>'
+        );
+      }
+      [0, 1, 2].forEach(function (i) {
+        var delay = hasPhase ? (-circ * i / 3) : 0;
+        var cls = !hasPhase ? ['wt-b1', 'wt-b2', 'wt-b3'][i] : '';
+        out.push(
+          '<circle class="' + cls + '" cx="' + num(size / 2 - spacing + i * spacing) +
+            '" cy="' + num(midY) + '" r="' + num(dotR) + '" fill="' + dotC + '"' +
+            (hasPhase ? ' opacity="' + num(0.3 + 0.7 * (Math.sin(phase * 2 * Math.PI + i * 2.094) * 0.5 + 0.5)) + '"' : '') +
+            ' stroke="none"/>'
+        );
+      });
+    }
+
+    out.push('</svg>');
+    return out.join('');
+  }
+
+  /**
+   * waitingSvg({ size, stroke, fraction, anim, color, trackColor, animate })
+   * Returns SVG markup for the waiting (determinate countdown ring) with the
+   * selected track animation. When anim is not 'fade-ring', the track circle
+   * gets an extra animation (pulse opacity, or slow orbit).
+   * fraction 0..1 sweeping clockwise from 12 o'clock; fraction null = full.
+   */
+  function waitingSvg(opts) {
+    const o = opts && typeof opts === 'object' ? opts : {};
+    const anim = typeof o.anim === 'string' && WAITING_ANIMS[o.anim] ? o.anim : DEFAULT_WAITING_ANIM;
+    const size = clampNum(o.size, 8, 512, 18);
+    const strokeFallback = Math.max(1, Math.round(size * 0.14 * 1000) / 1000);
+    const stroke = clampNum(o.stroke, 0.5, size / 2, strokeFallback);
+    const color = resolveColor(o.color);
+    const track = resolveTrackColor(o.trackColor);
+    const gapDeg = clampNum(o.gapDeg, 0, 180, 0);
+    const animate = o.animate !== false;
+    const r = Math.max(0.5, Math.round(((size - stroke) / 2) * 1000) / 1000);
+    const c = size / 2;
+    const circ = 2 * Math.PI * r;
+    const cx = num(c);
+    const rr = num(r);
+    const sw = num(stroke);
+    const out = [];
+
+    let fraction = null;
+    if (o.fraction !== null && o.fraction !== undefined) {
+      if (isFiniteNumber(o.fraction)) fraction = clamp01(o.fraction);
+    }
+    if (fraction === null) fraction = 1;
+
+    out.push(
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + num(size) + ' ' + num(size) +
+        '" width="' + num(size) + '" height="' + num(size) + '" aria-hidden="true" focusable="false">'
+    );
+
+    // Track circle — may carry an animation
+    if (anim === 'pulse-track') {
+      if (animate) {
+        out.push(
+          '<style>.wt-ptrack{animation:wt-pulse 2s ease-in-out infinite}</style>'
+        );
+      }
+      out.push(
+        '<circle class="wt-ptrack" cx="' + cx + '" cy="' + cx + '" r="' + rr + '" fill="none" stroke="' + track +
+          '" stroke-width="' + sw + '" stroke-linecap="round"/>'
+      );
+    } else if (anim === 'orbit-track') {
+      // Dotted track that slowly orbits behind the solid arc
+      const dotCount = 8;
+      const dotLen = circ * 0.04;
+      const gapLen = (circ - dotLen * dotCount) / dotCount;
+      if (animate) {
+        out.push(
+          '<style>.wt-otrack{animation:wt-orbit 4s linear infinite}</style>'
+        );
+      }
+      out.push(
+        '<circle class="wt-otrack" cx="' + cx + '" cy="' + cx + '" r="' + rr + '" fill="none" stroke="' + track +
+          '" stroke-width="' + sw + '" stroke-linecap="round"' +
+          ' stroke-dasharray="' + num(dotLen) + ' ' + num(gapLen) + '" stroke-dashoffset="0" opacity="0.35"/>'
+      );
+    } else {
+      // Fade-ring (default): standard faint track
+      out.push(
+        '<circle cx="' + cx + '" cy="' + cx + '" r="' + rr + '" fill="none" stroke="' + track +
+          '" stroke-width="' + sw + '" stroke-linecap="round" opacity="0.35"/>'
+      );
+    }
+
+    // Depletion arc
+    if (fraction == null || fraction > 0) {
+      const sweep = clamp(fraction * 360 - gapDeg, 0, 360);
+      const arc = (circ * sweep) / 360;
+      if (arc > 0.01) {
+        out.push(
+          '<circle cx="' + cx + '" cy="' + cx + '" r="' + rr + '" fill="none" stroke="' + color +
+            '" stroke-width="' + sw + '" stroke-linecap="round" transform="rotate(-90 ' + cx + ' ' + cx +
+            ')" stroke-dasharray="' + num(arc) + ' ' + num(Math.max(0, circ - arc)) +
+            '" stroke-dashoffset="0"/>'
+        );
+      }
+    }
+
+    out.push('</svg>');
+    return out.join('');
+  }
+
   /* ----------------------------------------------------------------- chip text */
 
   // Titles in kind order. `gate` is a wait with a deadline taken from the poll,
@@ -334,7 +577,13 @@ const WT_CORE = (() => {
     clarifyTimeoutFromConfig,
     ringSvg,
     chipText,
-    resolveColor
+    resolveColor,
+    WORKING_ANIMS,
+    WAITING_ANIMS,
+    DEFAULT_WORKING_ANIM,
+    DEFAULT_WAITING_ANIM,
+    workingSvg,
+    waitingSvg
   };
 })();
 
@@ -521,19 +770,38 @@ const WT_UI = (function () {
       return markup;
     }
 
-    function ringMarkup(size, stroke, fraction, color, animate) {
+    function ringMarkup(size, stroke, fraction, color, animate, anim, isWaiting) {
       if (typeof CORE.ringSvg !== 'function') return '';
       try {
         var indeterminate = fraction === null || fraction === undefined;
+        // When an animation is specified, dispatch to the matching SVG generator.
+        if (indeterminate && typeof anim === 'string' && anim !== 'marching-ring' && typeof CORE.workingSvg === 'function') {
+          var out = CORE.workingSvg({
+            size: size,
+            stroke: stroke,
+            anim: anim,
+            color: color,
+            phase: (Date.now() % MARCH_MS) / MARCH_MS
+          });
+          return safeSvg(out);
+        }
+        if (!indeterminate && isWaiting && typeof anim === 'string' && anim !== 'fade-ring' && typeof CORE.waitingSvg === 'function') {
+          var out = CORE.waitingSvg({
+            size: size,
+            stroke: stroke,
+            fraction: clamp01(fraction),
+            anim: anim,
+            color: color,
+            animate: animate !== false
+          });
+          return safeSvg(out);
+        }
         var out = CORE.ringSvg({
           size: size,
           stroke: stroke,
           fraction: indeterminate ? null : clamp01(fraction),
           color: color,
           animate: indeterminate ? false : animate !== false,
-          // One revolution per MARCH_MS, derived from the clock so the march is
-          // repainted with the rest of the ring. CSS keyframes were tried first and
-          // did not move in the Desktop renderer.
           phase: indeterminate ? (Date.now() % MARCH_MS) / MARCH_MS : undefined
         });
         return safeSvg(out);
@@ -809,6 +1077,73 @@ const WT_UI = (function () {
         }
       }
 
+      /* ---- animation section (built outside return so var/function is valid) ---- */
+      var animSection = null;
+      var coreAnims = typeof CORE !== 'undefined' ? CORE : {};
+      var workingOpts = coreAnims.WORKING_ANIMS;
+      var waitingOpts = coreAnims.WAITING_ANIMS;
+      var defaultWorking = coreAnims.DEFAULT_WORKING_ANIM || 'marching-ring';
+      var defaultWaiting = coreAnims.DEFAULT_WAITING_ANIM || 'fade-ring';
+      var hasAnims = workingOpts && typeof workingOpts === 'object' && Object.keys(workingOpts).length > 0;
+      if (hasAnims) {
+        function animSelect(key, label, options, currentVal, fallback) {
+          var cur = str(currentVal) || fallback;
+          var optEls = Object.keys(options).map(function (k) {
+            var lbl = (options[k] && options[k].label) || k;
+            return jsx('option', { key: k, value: k, children: lbl });
+          });
+          return jsx('div', {
+            key: key,
+            'data-wt-anim-selector': key,
+            style: { display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 },
+            children: [
+              jsx('span', {
+                key: 'l',
+                style: { fontSize: '12px', color: 'var(--ui-text-secondary)', whiteSpace: 'nowrap' },
+                children: label
+              }),
+              jsx('select', {
+                key: 's',
+                value: cur,
+                'aria-label': label,
+                'data-wt-anim': key,
+                onChange: function (ev) {
+                  var nv = ev && ev.target ? ev.target.value : fallback;
+                  var p = {};
+                  p[key] = nv;
+                  patch(p);
+                },
+                style: {
+                  flex: '1 1 auto',
+                  minWidth: 0,
+                  font: 'inherit',
+                  fontSize: '12px',
+                  padding: '3px 4px',
+                  borderRadius: '6px',
+                  border: '1px solid var(--ui-stroke-secondary)',
+                  background: 'var(--ui-bg-elevated)',
+                  color: 'var(--ui-text-primary)'
+                },
+                children: optEls
+              })
+            ]
+          });
+        }
+        animSection = jsx('div', {
+          key: 'anims',
+          style: { display: 'flex', flexDirection: 'column', gap: '8px' },
+          children: [
+            jsx('span', {
+              key: 'h',
+              style: { fontSize: '11px', color: 'var(--ui-text-tertiary)' },
+              children: 'Loading animation'
+            }),
+            animSelect('workingAnim', 'Working', workingOpts, settings.workingAnim, defaultWorking),
+            animSelect('waitingAnim', 'Waiting', waitingOpts, settings.waitingAnim, defaultWaiting)
+          ]
+        });
+      }
+
       return jsx('div', {
         'data-wt-settings': 'hermes-timeout-meter',
         style: {
@@ -838,6 +1173,8 @@ const WT_UI = (function () {
                 children: 'Test 15s wait'
               }),
               switchRow('sendRing', 'Ring around send', 'Ring drawn on the send button'),
+              switchRow('hideWaitingMessage', 'Hide waiting notice', 'Hide "Waiting for <model>" from the chat transcript'),
+              switchRow('showModelInChip', 'Show model in chip', 'Show model name in the chip when working'),
               jsx('div', {
                 key: 'timeout',
                 'data-wt-clarify-section': true,
@@ -938,6 +1275,7 @@ const WT_UI = (function () {
               })
             ]
           }),
+          animSection,
           jsx('div', {
             key: 'presets',
             style: { display: 'flex', flexDirection: 'column', gap: '6px' },
@@ -1023,12 +1361,25 @@ const WT_UI = (function () {
       if (!model) return null;
 
       var info = chipInfo(model);
+      // When showModelInChip is on, no other detail is set, and the host has
+      // supplied a model name, show the model name as the chip's detail text.
+      var showModel = model.showModelInChip && model.hostModelName;
+      var effectiveDetail = showModel && !info.detail ? String(model.hostModelName) : info.detail;
+      // Pass the animation preset to ringMarkup so custom loading animations
+      // (spinner, orbit, pulse-ring, etc.) can replace the default ring SVG.
+      // workingAnim applies when indeterminate (busy/thinking); waitingAnim
+      // when determinate (countdown with a deadline).
+      var chipAnim = info.fraction === null
+        ? (model.workingAnim || 'marching-ring')
+        : (model.waitingAnim || 'fade-ring');
       var svg = ringMarkup(
         18,
         2,
         info.fraction,
         modelColor(model, info.fraction === null ? 1 : info.fraction),
-        info.fraction === null
+        info.fraction === null,
+        chipAnim,
+        info.fraction !== null
       );
 
       var children = [
@@ -1056,11 +1407,11 @@ const WT_UI = (function () {
         })
       ];
 
-      if (info.detail) {
+      if (effectiveDetail) {
         children.push(jsx('span', {
           key: 'detail',
           'data-wt-detail': true,
-          title: info.detail,
+          title: effectiveDetail,
           style: {
             flex: '1 1 auto',
             minWidth: 0,
@@ -1069,7 +1420,7 @@ const WT_UI = (function () {
             whiteSpace: 'nowrap',
             color: 'var(--ui-text-secondary)'
           },
-          children: info.detail
+          children: effectiveDetail
         }));
       } else {
         children.push(jsx('span', { key: 'spacer', style: { flex: '1 1 auto', minWidth: 0 } }));
@@ -1356,11 +1707,29 @@ const WT_UI = (function () {
       '  0%{stroke-dashoffset:0}',
       '  100%{stroke-dashoffset:-72}',
       '}',
+      '@keyframes wt-spin{to{stroke-dashoffset:-72}}',
+      '@keyframes wt-orbit{to{stroke-dashoffset:-72}}',
+      '@keyframes wt-pulse{0%,100%{opacity:0.25}50%{opacity:1}}',
+      '@keyframes wt-bounce1{0%,100%{transform:translateY(0)}50%{transform:translateY(-3px)}}',
+      '@keyframes wt-bounce2{0%,100%{transform:translateY(-3px)}50%{transform:translateY(0)}}',
+      '@keyframes wt-bounce3{0%,100%{transform:translateY(-1.5px)}50%{transform:translateY(-4.5px)}}',
+      '.wt-spin{animation:wt-spin 1.2s steps(29) infinite;transform-origin:50% 50%}',
+      '.wt-orbit{animation:wt-orbit 2.2s steps(53) infinite;transform-origin:50% 50%}',
+      '.wt-pulse{animation:wt-pulse 1.5s ease-in-out infinite}',
+      '.wt-b1{animation:wt-bounce1 0.6s ease-in-out infinite}',
+      '.wt-b2{animation:wt-bounce2 0.6s ease-in-out infinite 0.15s}',
+      '.wt-b3{animation:wt-bounce3 0.6s ease-in-out infinite 0.3s}',
+      '.wt-ptrack{animation:wt-pulse 2s ease-in-out infinite}',
+      '.wt-otrack{animation:wt-orbit 4s linear infinite;transform-origin:50% 50%}',
       '[data-wt-ring] svg,',
       '[data-wt-ring-overlay] svg{display:block;overflow:visible}',
       '[data-wt-ring] circle,',
       '[data-wt-ring-overlay] circle{transition: stroke 600ms ease}',
       '[data-wt-chip] [data-wt-dismiss]:hover{color:var(--ui-text-primary)}',
+      // Hide core waiting rows when the plugin's hideWaitingMessage toggle is on.
+      // The body data attribute is managed by host.js syncHideStyle().
+      '[data-wt-hide-waiting] [data-slot="aui_response-loading"],',
+      '[data-wt-hide-waiting] [data-slot="aui_turn-activity"]{display:none!important}',
       '@media (prefers-reduced-motion: reduce){',
       '  [data-wt-ring] circle,',
       '  [data-wt-ring-overlay] circle{transition:none!important}',
@@ -1410,6 +1779,16 @@ const WT_HOST = (() => {
     // settings page shows the value and the command that changes it. This
     // constant is only the fallback for when no config read answers.
     timeoutSec: 600,
+    // Hide the core "Waiting for <model>" message from the chat transcript
+    // (data-slot="aui_response-loading" and aui_turn-activity rows). The
+    // chip can show model info instead when showModelInChip is on.
+    hideWaitingMessage: false,
+    // Show the model name in the chip when the agent is busy working.
+    showModelInChip: true,
+    // Animation preset for the working (busy/thinking) state.
+    workingAnim: 'marching-ring',
+    // Animation preset for the waiting (countdown) state.
+    waitingAnim: 'fade-ring',
   };
 
   const SETTLE_TYPES = { 'clarify.request': 'clarify', 'approval.request': 'approval' };
@@ -1461,6 +1840,14 @@ const WT_HOST = (() => {
       timeoutSec: Number.isFinite(Number(base.timeoutSec))
         ? Math.min(Math.max(Number(base.timeoutSec), 0), 86400)
         : DEFAULT_SETTINGS.timeoutSec,
+      hideWaitingMessage: base.hideWaitingMessage === true,
+      showModelInChip: base.showModelInChip !== false,
+      workingAnim: typeof base.workingAnim === 'string' && typeof core !== 'undefined' && core && core.WORKING_ANIMS && core.WORKING_ANIMS[base.workingAnim]
+        ? base.workingAnim
+        : DEFAULT_SETTINGS.workingAnim,
+      waitingAnim: typeof base.waitingAnim === 'string' && typeof core !== 'undefined' && core && core.WAITING_ANIMS && core.WAITING_ANIMS[base.waitingAnim]
+        ? base.waitingAnim
+        : DEFAULT_SETTINGS.waitingAnim,
     };
   }
 
@@ -1522,6 +1909,8 @@ const WT_HOST = (() => {
       wait: null,
       model: null,
       settings: storedSettings(),
+      // The model name from host.state.model, read on every publish() tick.
+      hostModelName: '',
       // The real `agent.clarify_timeout` (seconds) once a config read has
       // answered, plus the last refresh/copy feedback for the settings page
       // to report. Both survive publish()/setSettings().
@@ -1534,6 +1923,7 @@ const WT_HOST = (() => {
         wait: null,
         model: null,
         settings: cloneSettings(DEFAULT_SETTINGS),
+        hostModelName: '',
         clarifyTimeout: null,
         clarifyStatus: null,
       };
@@ -1675,6 +2065,18 @@ const WT_HOST = (() => {
       }
     }
 
+    function currentHostModelName() {
+      var name = '';
+      try {
+        var ma = host.state && host.state.model;
+        if (ma && isFn(ma.get)) {
+          var v = ma.get();
+          if (v != null && v !== '') name = String(v);
+        }
+      } catch (e) { /* best effort */ }
+      return name;
+    }
+
     function publish() {
       const focus = focusedId();
       if (focus !== lastFocused) {
@@ -1687,10 +2089,18 @@ const WT_HOST = (() => {
       const current = readState();
       const wait = pickActive();
       const model = buildModel(wait, current.settings || DEFAULT_SETTINGS);
+      const hostModelName = currentHostModelName();
+      if (model) {
+        model.hostModelName = hostModelName;
+        model.showModelInChip = (current.settings || DEFAULT_SETTINGS).showModelInChip !== false;
+        model.workingAnim = (current.settings || DEFAULT_SETTINGS).workingAnim;
+        model.waitingAnim = (current.settings || DEFAULT_SETTINGS).waitingAnim;
+      }
       const next = {
         wait: wait,
         model: model,
         settings: current.settings || DEFAULT_SETTINGS,
+        hostModelName: hostModelName,
         clarifyTimeout: current.clarifyTimeout != null ? current.clarifyTimeout : null,
         clarifyStatus: current.clarifyStatus || null,
       };
@@ -1971,6 +2381,19 @@ const WT_HOST = (() => {
       });
     }
 
+    function syncHideStyle() {
+      try {
+        var s = started ? readState().settings || DEFAULT_SETTINGS : DEFAULT_SETTINGS;
+        if (typeof document !== 'undefined' && document.body) {
+          if (s.hideWaitingMessage) {
+            document.body.dataset.wtHideWaiting = 'true';
+          } else {
+            delete document.body.dataset.wtHideWaiting;
+          }
+        }
+      } catch (e) { /* best effort */ }
+    }
+
     function reconcile() {
       const s = readState().settings || cloneSettings(DEFAULT_SETTINGS);
       if (!s.enabled || !s.chatChip) unmount('chip');
@@ -1993,6 +2416,7 @@ const WT_HOST = (() => {
           render: live(ringView),
         });
       }
+      syncHideStyle();
     }
 
     function setSettings(patch) {
@@ -2002,6 +2426,7 @@ const WT_HOST = (() => {
         wait: current.wait,
         model: current.model,
         settings: next,
+        hostModelName: current.hostModelName || '',
         clarifyTimeout: current.clarifyTimeout != null ? current.clarifyTimeout : null,
         clarifyStatus: current.clarifyStatus || null,
       });
@@ -2051,6 +2476,7 @@ const WT_HOST = (() => {
         wait: current.wait,
         model: current.model,
         settings: settings,
+        hostModelName: current.hostModelName || '',
         clarifyTimeout: n,
         clarifyStatus: status || null,
       });
@@ -2132,6 +2558,7 @@ const WT_HOST = (() => {
         wait: current.wait,
         model: current.model,
         settings: current.settings,
+        hostModelName: current.hostModelName || '',
         clarifyTimeout: current.clarifyTimeout != null ? current.clarifyTimeout : null,
         clarifyStatus: status || null,
       });
@@ -2249,6 +2676,16 @@ const WT_HOST = (() => {
         'Hermes Timeout Meter: toggle send ring',
         () => toggleFlag('sendRing')
       ));
+      mount('cmd-hide-waiting', 'toggle-hide-waiting', paletteCommand(
+        'toggle-hide-waiting',
+        'Hermes Timeout Meter: toggle hide waiting message',
+        () => toggleFlag('hideWaitingMessage')
+      ));
+      mount('cmd-show-model', 'toggle-show-model', paletteCommand(
+        'toggle-show-model',
+        'Hermes Timeout Meter: toggle show model in chip',
+        () => toggleFlag('showModelInChip')
+      ));
       mount('cmd-preview', 'preview', paletteCommand(
         'preview',
         'Hermes Timeout Meter: preview a 15s wait',
@@ -2297,6 +2734,12 @@ const WT_HOST = (() => {
         }
         settingsPageDisposer = null;
       }
+      // Remove the data attribute that hides core waiting messages.
+      try {
+        if (typeof document !== 'undefined' && document.body) {
+          delete document.body.dataset.wtHideWaiting;
+        }
+      } catch (e) { /* best effort */ }
       persistSettings(readState().settings);
       waits.clear();
       generic = null;

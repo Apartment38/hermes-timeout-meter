@@ -56,12 +56,33 @@ Constraints that shape everything:
   - `chatChip`: a compact chip in `COMPOSER_AREAS.top` showing a label, the reason, mono time, and
     a mini ring.
   - `sendRing`: a ring drawn AROUND the composer's send button.
+- **Waiting message controls** (default OFF/ON, independently toggleable):
+  - `hideWaitingMessage`: when ON, injects CSS (`display:none!important`) that hides the core
+    "Waiting for &lt;model&gt;" status row from the chat transcript by targeting
+    `[data-slot="aui_response-loading"]` and `[data-slot="aui_turn-activity"]`. The toggle is
+    applied via a `data-wt-hide-waiting` attribute on `document.body`, so the hiding rule is
+    unregistered when the plugin stops and never touches core code.
+  - `showModelInChip`: when ON (default) and the agent turn is busy (`kind: 'busy'`), the chip
+    renders the model name (from `host.state.model`) as its detail text, so the user sees
+    "Working — DeepSeek V4.1 Flash 1214" in the chip instead of a generic "Working". The
+    model name never overrides an explicit detail reason from a clarify/approval wait.
+- **Animation selectors** (two dropdowns in Settings):
+  - `workingAnim`: loading animation shown when the agent is busy/thinking (indeterminate
+    state). Options: `marching-ring` (default, current dashed dash effect), `spinner`
+    (Hermes-style 1.2s arc spinner), `orbit` (Hermes-style 2.2s dotted orbit ring),
+    `pulse-ring` (ring pulsing opacity), `bounce-dots` (three bouncing dots).
+  - `waitingAnim`: animation style for the countdown ring track. Options: `fade-ring`
+    (default, standard faint track), `pulse-track` (track pulses opacity while arc
+    depletes), `orbit-track` (8-dot track slowly orbits behind the depletion arc).
+  Each animation is a self-contained inline SVG with embedded `<style>` keyframes,
+  driven by the host's phase clock (`Date.now() % MARCH_MS`) so all animations advance
+  together with the chip's ticker. Colour always goes through `resolveColor`.
 
 ## File ownership
 
 | file | owner | notes |
 |------|-------|-------|
-| `src/core.js`, `src/core.test.mjs` | **core agent** | pure logic + SVG string builder |
+| `src/core.js`, `src/core.test.mjs` | **core agent** | pure logic + SVG string builder + animation generators |
 | `src/ui.js`, `src/ui.test.mjs` | **ui agent** | React components via injected deps + style tag |
 | `src/host.js`, `build.mjs`, `harness/` | **host agent** | ctx wiring, contributions, build, stubs |
 

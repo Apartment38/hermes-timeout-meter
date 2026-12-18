@@ -140,13 +140,13 @@ function byType(type) {
 
 /* ------------------------------------------------------------------ tests */
 
-test('SettingsPage: two enable switches', () => {
+test('SettingsPage: four enable switches', () => {
   const ui = makeUI();
   const tree = ui.SettingsPage({ settings: {}, setSettings() {} });
   const switches = findAll(tree, (n) => isElement(n) && n.props.role === 'switch');
-  assert.equal(switches.length, 2, 'expected exactly two switches');
+  assert.equal(switches.length, 4, 'expected exactly four switches');
   const ids = switches.map((s) => s.props['data-wt-switch']).sort();
-  assert.deepEqual(ids, ['chatChip', 'sendRing']);
+  assert.deepEqual(ids, ['chatChip', 'hideWaitingMessage', 'sendRing', 'showModelInChip']);
   for (const s of switches) {
     assert.equal(s.type, 'button');
     assert.equal(s.props['aria-checked'], true, 'placements default ON');
@@ -244,10 +244,11 @@ test('SettingsPage: live 48px preview ring and Test 15s wait hook', () => {
   assert.match(html, /data-size="48"/);
   assert.equal(renderedRing.props.style.width, '48px');
 
-  // The Test button sits directly below the chat-chip toggle.
+  // The Test button sits directly below the chat-chip toggle; new toggle switches
+  // follow the sendRing switch.
   const order = findAll(tree, (n) => isElement(n) && (n.props['data-wt-switch'] !== undefined || n.props['data-wt-test'] !== undefined))
     .map((n) => (n.props['data-wt-test'] !== undefined ? 'TEST' : n.props['data-wt-switch']));
-  assert.deepEqual(order.slice(0, 3), ['chatChip', 'TEST', 'sendRing']);
+  assert.deepEqual(order.slice(0, 5), ['chatChip', 'TEST', 'sendRing', 'hideWaitingMessage', 'showModelInChip']);
 
   // The animated preview sits to the left of the colour pickers.
   const serialized = JSON.stringify(tree);
@@ -377,6 +378,66 @@ test('ChatChip: time, truncated detail, tone dot, dismiss', () => {
   assert.equal(allText(dismiss), '\u00d7');
   dismiss.props.onClick({});
   assert.equal(dismissed, 1);
+});
+
+test('ChatChip: shows model name as detail when showModelInChip is on and hostModelName is set', () => {
+  const ui = makeUI();
+  const model = {
+    title: 'Working',
+    detail: '',
+    time: '0:12',
+    fraction: null,
+    tone: 'ok',
+    kind: 'busy',
+    hostModelName: 'DeepSeek V4.1 Flash 1214',
+    showModelInChip: true,
+    onDismiss: () => {}
+  };
+  const tree = ui.ChatChip({ model });
+  const text = allText(tree);
+  assert.ok(text.indexOf('Working') !== -1, 'title rendered');
+  assert.ok(text.indexOf('DeepSeek V4.1 Flash 1214') !== -1, 'model name rendered as detail');
+  assert.ok(text.indexOf('0:12') !== -1, 'time rendered');
+  const detail = findAll(tree, (n) => isElement(n) && n.props['data-wt-detail'] === true)[0];
+  assert.equal(detail.props.children, 'DeepSeek V4.1 Flash 1214', 'model name is the detail text');
+});
+
+test('ChatChip: does not show model name when showModelInChip is false', () => {
+  const ui = makeUI();
+  const model = {
+    title: 'Working',
+    detail: '',
+    time: '0:12',
+    fraction: null,
+    tone: 'ok',
+    kind: 'busy',
+    hostModelName: 'DeepSeek V4.1 Flash 1214',
+    showModelInChip: false,
+    onDismiss: () => {}
+  };
+  const tree = ui.ChatChip({ model });
+  const text = allText(tree);
+  assert.ok(text.indexOf('DeepSeek V4.1 Flash 1214') === -1, 'model name NOT rendered');
+  const detailEls = findAll(tree, (n) => isElement(n) && n.props['data-wt-detail'] === true);
+  assert.equal(detailEls.length, 0, 'no detail element when model name suppressed');
+});
+
+test('ChatChip: real detail text takes priority over model name', () => {
+  const ui = makeUI();
+  const model = {
+    title: 'Waiting on you',
+    detail: 'Which file to edit?',
+    time: '8:42',
+    fraction: 0.5,
+    tone: 'warn',
+    kind: 'clarify',
+    hostModelName: 'DeepSeek V4.1 Flash 1214',
+    showModelInChip: true,
+    onDismiss: () => {}
+  };
+  const tree = ui.ChatChip({ model });
+  const detail = findAll(tree, (n) => isElement(n) && n.props['data-wt-detail'] === true)[0];
+  assert.equal(detail.props.children, 'Which file to edit?', 'real detail wins over model name');
 });
 
 test('ChatChip: no raw hex in props; band colour actually reaches the ring', () => {
@@ -524,13 +585,16 @@ test('SendRing: returns nothing without a model or without a document', () => {
   assert.equal(ui.SendRing({ model: { fraction: 0.8, slots: ['accent', 'green', 'yellow', 'red'] } }), null);
 });
 
-test('STYLE: mounts the march keyframes and the slow stroke transition', () => {
+test('STYLE: march keyframes, stroke transition, hiding rule, reduced-motion', () => {
   const ui = makeUI();
   const style = ui.STYLE();
   assert.equal(style.type, 'style');
   const css = style.props.dangerouslySetInnerHTML.__html;
   assert.ok(css.indexOf('@keyframes wt-march') !== -1, 'keyframe name present');
   assert.ok(css.indexOf('transition: stroke 600ms ease') !== -1, 'stroke transition present');
+  assert.ok(css.indexOf('[data-wt-hide-waiting]') !== -1, 'hide-waiting CSS rule present');
+  assert.ok(css.indexOf('aui_response-loading') !== -1, 'hides response-loading slot');
+  assert.ok(css.indexOf('aui_turn-activity') !== -1, 'hides turn-activity slot');
   assert.match(css, /prefers-reduced-motion/);
 });
 

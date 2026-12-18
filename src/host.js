@@ -17,6 +17,16 @@ const WT_HOST = (() => {
     // settings page shows the value and the command that changes it. This
     // constant is only the fallback for when no config read answers.
     timeoutSec: 600,
+    // Hide the core "Waiting for <model>" message from the chat transcript
+    // (data-slot="aui_response-loading" and aui_turn-activity rows). The
+    // chip can show model info instead when showModelInChip is on.
+    hideWaitingMessage: false,
+    // Show the model name in the chip when the agent is busy working.
+    showModelInChip: true,
+    // Animation preset for the working (busy/thinking) state.
+    workingAnim: 'marching-ring',
+    // Animation preset for the waiting (countdown) state.
+    waitingAnim: 'fade-ring',
   };
 
   const SETTLE_TYPES = { 'clarify.request': 'clarify', 'approval.request': 'approval' };
@@ -68,6 +78,14 @@ const WT_HOST = (() => {
       timeoutSec: Number.isFinite(Number(base.timeoutSec))
         ? Math.min(Math.max(Number(base.timeoutSec), 0), 86400)
         : DEFAULT_SETTINGS.timeoutSec,
+      hideWaitingMessage: base.hideWaitingMessage === true,
+      showModelInChip: base.showModelInChip !== false,
+      workingAnim: typeof base.workingAnim === 'string' && typeof core !== 'undefined' && core && core.WORKING_ANIMS && core.WORKING_ANIMS[base.workingAnim]
+        ? base.workingAnim
+        : DEFAULT_SETTINGS.workingAnim,
+      waitingAnim: typeof base.waitingAnim === 'string' && typeof core !== 'undefined' && core && core.WAITING_ANIMS && core.WAITING_ANIMS[base.waitingAnim]
+        ? base.waitingAnim
+        : DEFAULT_SETTINGS.waitingAnim,
     };
   }
 
@@ -129,6 +147,8 @@ const WT_HOST = (() => {
       wait: null,
       model: null,
       settings: storedSettings(),
+      // The model name from host.state.model, read on every publish() tick.
+      hostModelName: '',
       // The real `agent.clarify_timeout` (seconds) once a config read has
       // answered, plus the last refresh/copy feedback for the settings page
       // to report. Both survive publish()/setSettings().
@@ -141,6 +161,7 @@ const WT_HOST = (() => {
         wait: null,
         model: null,
         settings: cloneSettings(DEFAULT_SETTINGS),
+        hostModelName: '',
         clarifyTimeout: null,
         clarifyStatus: null,
       };
@@ -282,6 +303,18 @@ const WT_HOST = (() => {
       }
     }
 
+    function currentHostModelName() {
+      var name = '';
+      try {
+        var ma = host.state && host.state.model;
+        if (ma && isFn(ma.get)) {
+          var v = ma.get();
+          if (v != null && v !== '') name = String(v);
+        }
+      } catch (e) { /* best effort */ }
+      return name;
+    }
+
     function publish() {
       const focus = focusedId();
       if (focus !== lastFocused) {
@@ -294,10 +327,18 @@ const WT_HOST = (() => {
       const current = readState();
       const wait = pickActive();
       const model = buildModel(wait, current.settings || DEFAULT_SETTINGS);
+      const hostModelName = currentHostModelName();
+      if (model) {
+        model.hostModelName = hostModelName;
+        model.showModelInChip = (current.settings || DEFAULT_SETTINGS).showModelInChip !== false;
+        model.workingAnim = (current.settings || DEFAULT_SETTINGS).workingAnim;
+        model.waitingAnim = (current.settings || DEFAULT_SETTINGS).waitingAnim;
+      }
       const next = {
         wait: wait,
         model: model,
         settings: current.settings || DEFAULT_SETTINGS,
+        hostModelName: hostModelName,
         clarifyTimeout: current.clarifyTimeout != null ? current.clarifyTimeout : null,
         clarifyStatus: current.clarifyStatus || null,
       };
@@ -578,6 +619,19 @@ const WT_HOST = (() => {
       });
     }
 
+    function syncHideStyle() {
+      try {
+        var s = started ? readState().settings || DEFAULT_SETTINGS : DEFAULT_SETTINGS;
+        if (typeof document !== 'undefined' && document.body) {
+          if (s.hideWaitingMessage) {
+            document.body.dataset.wtHideWaiting = 'true';
+          } else {
+            delete document.body.dataset.wtHideWaiting;
+          }
+        }
+      } catch (e) { /* best effort */ }
+    }
+
     function reconcile() {
       const s = readState().settings || cloneSettings(DEFAULT_SETTINGS);
       if (!s.enabled || !s.chatChip) unmount('chip');
@@ -600,6 +654,7 @@ const WT_HOST = (() => {
           render: live(ringView),
         });
       }
+      syncHideStyle();
     }
 
     function setSettings(patch) {
@@ -609,6 +664,7 @@ const WT_HOST = (() => {
         wait: current.wait,
         model: current.model,
         settings: next,
+        hostModelName: current.hostModelName || '',
         clarifyTimeout: current.clarifyTimeout != null ? current.clarifyTimeout : null,
         clarifyStatus: current.clarifyStatus || null,
       });
@@ -658,6 +714,7 @@ const WT_HOST = (() => {
         wait: current.wait,
         model: current.model,
         settings: settings,
+        hostModelName: current.hostModelName || '',
         clarifyTimeout: n,
         clarifyStatus: status || null,
       });
@@ -739,6 +796,7 @@ const WT_HOST = (() => {
         wait: current.wait,
         model: current.model,
         settings: current.settings,
+        hostModelName: current.hostModelName || '',
         clarifyTimeout: current.clarifyTimeout != null ? current.clarifyTimeout : null,
         clarifyStatus: status || null,
       });
@@ -856,6 +914,16 @@ const WT_HOST = (() => {
         'Hermes Timeout Meter: toggle send ring',
         () => toggleFlag('sendRing')
       ));
+      mount('cmd-hide-waiting', 'toggle-hide-waiting', paletteCommand(
+        'toggle-hide-waiting',
+        'Hermes Timeout Meter: toggle hide waiting message',
+        () => toggleFlag('hideWaitingMessage')
+      ));
+      mount('cmd-show-model', 'toggle-show-model', paletteCommand(
+        'toggle-show-model',
+        'Hermes Timeout Meter: toggle show model in chip',
+        () => toggleFlag('showModelInChip')
+      ));
       mount('cmd-preview', 'preview', paletteCommand(
         'preview',
         'Hermes Timeout Meter: preview a 15s wait',
@@ -904,6 +972,12 @@ const WT_HOST = (() => {
         }
         settingsPageDisposer = null;
       }
+      // Remove the data attribute that hides core waiting messages.
+      try {
+        if (typeof document !== 'undefined' && document.body) {
+          delete document.body.dataset.wtHideWaiting;
+        }
+      } catch (e) { /* best effort */ }
       persistSettings(readState().settings);
       waits.clear();
       generic = null;
