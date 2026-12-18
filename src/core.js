@@ -276,10 +276,30 @@ const WT_CORE = (() => {
     'spinner': { label: 'Spinner' },
     'orbit': { label: 'Orbit' },
     'pulse-ring': { label: 'Pulse Ring' },
-    'bounce-dots': { label: 'Bounce Dots' }
+    'bounce-dots': { label: 'Bounce Dots' },
+    'grid-sweep': { label: 'Grid: Column Wave' },
+    'grid-diagonal': { label: 'Grid: Diagonal Wave' },
+    'grid-perimeter': { label: 'Grid: Perimeter Pulse' },
+    'grid-shimmer': { label: 'Grid: Soft Shimmer' },
+    'grid-checker': { label: 'Grid: Diagonal Checker' },
+    'orb-flare': { label: 'Orb: Solar Flare' },
+    'orb-bands': { label: 'Orb: Wave Bands' },
+    'orb-streaks': { label: 'Orb: Mist Streaks' },
+    'orb-halo': { label: 'Orb: Halo Ring' },
+    'orb-radial': { label: 'Orb: Radial Core' },
+    'dots-sparse': { label: 'Particles: Sparse Sphere' },
+    'dots-mesh': { label: 'Particles: Swirling Mesh' },
+    'dots-spiral': { label: 'Particles: Spiral Sphere' },
+    'dots-bands': { label: 'Particles: Wave Sphere' },
+    'dots-orbital': { label: 'Particles: Orbital Rings' }
   };
 
   const DEFAULT_WORKING_ANIM = 'marching-ring';
+
+  /** Idle animation identifiers: 'none' (off) plus every working animation. */
+  const IDLE_ANIMS = Object.assign({ none: { label: 'None (off)' } }, WORKING_ANIMS);
+
+  const DEFAULT_IDLE_ANIM = 'none';
 
   /** Waiting animation identifiers (determinate, for countdown ring track). */
   const WAITING_ANIMS = {
@@ -289,6 +309,332 @@ const WT_CORE = (() => {
   };
 
   const DEFAULT_WAITING_ANIM = 'fade-ring';
+
+  /** Helper: rotate a 3D point around X, then Y, then Z. */
+  function rot3D(x, y, z, ax, ay, az) {
+    let cx = Math.cos(ax), sx = Math.sin(ax);
+    let y1 = y * cx - z * sx;
+    let z1 = y * sx + z * cx;
+    let cy = Math.cos(ay), sy = Math.sin(ay);
+    let x2 = x * cy + z1 * sy;
+    let z2 = -x * sy + z1 * cy;
+    let cz = Math.cos(az), sz = Math.sin(az);
+    let x3 = x2 * cz - y1 * sz;
+    let y3 = x2 * sz + y1 * cz;
+    return { x: x3, y: y3, z: z2 };
+  }
+
+  /** Render a 5x5 rounded-square pixel-grid loading indicator. */
+  function renderGridAnim(out, anim, size, color, track, phase) {
+    const pad = size * 0.08;
+    const inner = size - 2 * pad;
+    const gap = inner * 0.06;
+    const cell = (inner - 4 * gap) / 5;
+    const rx = cell * 0.22;
+    const t = phase * 2 * Math.PI;
+    const mix = Math.sin(phase * Math.PI);
+    const wDiag = Math.pow(0.5 + 0.5 * Math.cos(t * 2), 1.5);
+    const wCheck = 1 - wDiag;
+    const cosA = Math.cos(t);
+    const sinA = Math.sin(t);
+
+    for (let r = 0; r < 5; r += 1) {
+      for (let c = 0; c < 5; c += 1) {
+        let val = 0.3;
+        if (anim === 'grid-sweep') {
+          const colWave = 0.5 + 0.5 * Math.cos((c / 5) * 2 * Math.PI - t);
+          val = Math.pow(colWave, 1.35) * (0.88 + 0.12 * (1 - Math.abs(r - 2) / 2));
+        } else if (anim === 'grid-diagonal') {
+          const nx = (c - 2) / 2;
+          const ny = (r - 2) / 2;
+          const proj = nx * cosA + ny * sinA;
+          val = Math.pow(0.5 + 0.5 * Math.cos(proj * 2.2 - t * 2), 1.4);
+        } else if (anim === 'grid-perimeter') {
+          const ring = Math.max(Math.abs(r - 2), Math.abs(c - 2)) / 2;
+          const radial = 0.5 + 0.5 * Math.cos((1 - ring) * Math.PI - t);
+          const swirl = 0.5 + 0.5 * Math.sin(Math.atan2(r - 2, c - 2) + t);
+          val = clamp01(radial * (1 - 0.35 * mix) + swirl * 0.45 * mix * (1 - ring * 0.5));
+        } else if (anim === 'grid-shimmer') {
+          const centerBias = 1 - Math.abs(c - 2) * 0.22;
+          const ripple = 0.5 + 0.5 * Math.cos((r - 2) * 0.85 - t) * Math.cos((c - 2) * 0.55 + t * 0.5);
+          val = clamp01(0.22 + 0.78 * centerBias * ripple);
+        } else {
+          // grid-checker
+          const diag = 1 - Math.min(1, Math.abs((r + c) - 4) / 2.2);
+          const isEven = (r + c) % 2 === 0;
+          const checkWave = Math.sin(t) >= 0 ? (isEven ? 1 : 0.15) : (isEven ? 0.15 : 1);
+          const drift = 0.65 + 0.35 * Math.sin(r * 1.1 - c * 0.9 + t);
+          val = clamp01(diag * wDiag + checkWave * drift * wCheck);
+        }
+
+        const x = pad + c * (cell + gap);
+        const y = pad + r * (cell + gap);
+        const xs = num(x);
+        const ys = num(y);
+        const cs = num(cell);
+        const rxs = num(rx);
+        const op = clamp01(0.14 + 0.86 * val);
+
+        out.push(
+          '<rect x="' + xs + '" y="' + ys + '" width="' + cs + '" height="' + cs +
+            '" rx="' + rxs + '" fill="' + track + '" opacity="0.22" stroke="none"/>',
+          '<rect x="' + xs + '" y="' + ys + '" width="' + cs + '" height="' + cs +
+            '" rx="' + rxs + '" fill="' + color + '" opacity="' + num(op) + '" stroke="none"/>'
+        );
+        if (val > 0.72) {
+          out.push(
+            '<rect x="' + xs + '" y="' + ys + '" width="' + cs + '" height="' + cs +
+              '" rx="' + rxs + '" fill="#ffffff" opacity="' + num((val - 0.72) * 0.7) + '" stroke="none"/>'
+          );
+        }
+      }
+    }
+  }
+
+  /** Render one of the 5 glowing plasma / mist orb indicators. */
+  function renderOrbAnim(out, anim, size, color, phase) {
+    const c = size / 2;
+    const orbR = size * 0.39;
+    const t = phase * 2 * Math.PI;
+    const deg = phase * 360;
+    const uid = anim + '-' + Math.round(size);
+    const clipId = 'wt-c-' + uid;
+    const blurSoftId = 'wt-b-' + uid;
+    const blurFineId = 'wt-bs-' + uid;
+    const blurSoft = Math.max(0.8, size * 0.085);
+    const blurFine = Math.max(0.45, size * 0.042);
+    const cx = num(c);
+
+    out.push(
+      '<defs>' +
+        '<clipPath id="' + clipId + '"><circle cx="' + cx + '" cy="' + cx + '" r="' + num(orbR) + '"/></clipPath>' +
+        '<filter id="' + blurSoftId + '" x="-45%" y="-45%" width="190%" height="190%"><feGaussianBlur stdDeviation="' + num(blurSoft) + '"/></filter>' +
+        '<filter id="' + blurFineId + '" x="-45%" y="-45%" width="190%" height="190%"><feGaussianBlur stdDeviation="' + num(blurFine) + '"/></filter>' +
+      '</defs>'
+    );
+
+    // Soft outer halo tinted by the chosen overlay color
+    out.push(
+      '<circle cx="' + cx + '" cy="' + cx + '" r="' + num(orbR * 1.06) + '" fill="' + color +
+        '" opacity="0.48" filter="url(#' + blurSoftId + ')" stroke="none"/>'
+    );
+
+    // Clipped luminous orb interior
+    out.push('<g clip-path="url(#' + clipId + ')">');
+    out.push(
+      '<circle cx="' + cx + '" cy="' + cx + '" r="' + num(orbR) + '" fill="' + color + '" opacity="0.78" stroke="none"/>'
+    );
+
+    if (anim === 'orb-flare') {
+      // Bright luminous core + swirling wispy flares along the outer rim
+      out.push(
+        '<circle cx="' + cx + '" cy="' + cx + '" r="' + num(orbR * 0.68) + '" fill="#ffffff" opacity="0.46" filter="url(#' + blurSoftId + ')" stroke="none"/>'
+      );
+      for (let i = 0; i < 3; i += 1) {
+        const a = t + (i * 2 * Math.PI) / 3;
+        const fx = c + Math.cos(a) * orbR * 0.56;
+        const fy = c + Math.sin(a) * orbR * 0.56;
+        const rot = (a * 180) / Math.PI + 90;
+        const op = 0.42 + 0.32 * (0.5 + 0.5 * Math.sin(t + i * 2.1));
+        out.push(
+          '<ellipse cx="' + num(fx) + '" cy="' + num(fy) + '" rx="' + num(orbR * 0.52) + '" ry="' + num(orbR * 0.2) +
+            '" fill="#ffffff" opacity="' + num(op) + '" transform="rotate(' + num(rot) + ' ' + num(fx) + ' ' + num(fy) +
+            ')" filter="url(#' + blurFineId + ')" stroke="none"/>'
+        );
+      }
+    } else if (anim === 'orb-bands') {
+      // Soft wavy horizontal/tilted bands pulsing across the orb's face
+      const tilt = -12 + 8 * Math.sin(t);
+      out.push('<g transform="rotate(' + num(tilt) + ' ' + cx + ' ' + cx + ')">');
+      for (let i = 0; i < 3; i += 1) {
+        const offset = ((i - 1) * 0.48 + 0.26 * Math.sin(t + i * 1.9)) * orbR;
+        const bandY = c + offset;
+        const op = 0.36 + 0.36 * (0.5 + 0.5 * Math.cos(t * 2 + i * 2.1));
+        out.push(
+          '<ellipse cx="' + cx + '" cy="' + num(bandY) + '" rx="' + num(orbR * 1.15) + '" ry="' + num(orbR * 0.22) +
+            '" fill="#ffffff" opacity="' + num(op) + '" filter="url(#' + blurFineId + ')" stroke="none"/>'
+        );
+      }
+      out.push('</g>');
+    } else if (anim === 'orb-streaks') {
+      // Pale glowing sphere with shifting internal light streaks that fade & reform
+      out.push(
+        '<circle cx="' + cx + '" cy="' + cx + '" r="' + num(orbR * 0.85) + '" fill="#ffffff" opacity="0.28" filter="url(#' + blurSoftId + ')" stroke="none"/>'
+      );
+      for (let i = 0; i < 3; i += 1) {
+        const a = t + i * 2.094;
+        const sx = c + Math.cos(a) * orbR * 0.22;
+        const sy = c + Math.sin(a) * orbR * 0.22;
+        const rot = deg + i * 60;
+        const op = 0.2 + 0.55 * Math.pow(0.5 + 0.5 * Math.sin(t + i * 2.094), 1.4);
+        out.push(
+          '<ellipse cx="' + num(sx) + '" cy="' + num(sy) + '" rx="' + num(orbR * 0.88) + '" ry="' + num(orbR * 0.16) +
+            '" fill="#ffffff" opacity="' + num(op) + '" transform="rotate(' + num(rot) + ' ' + num(sx) + ' ' + num(sy) +
+            ')" filter="url(#' + blurFineId + ')" stroke="none"/>'
+        );
+      }
+    } else if (anim === 'orb-halo') {
+      // Smooth bright orb with luminous outer ring and gentle misty center streaks
+      const ringOp = 0.55 + 0.25 * (0.5 + 0.5 * Math.cos(t));
+      out.push(
+        '<circle cx="' + cx + '" cy="' + cx + '" r="' + num(orbR * 0.8) + '" fill="none" stroke="#ffffff" stroke-width="' +
+          num(Math.max(1, orbR * 0.24)) + '" opacity="' + num(ringOp) + '" filter="url(#' + blurFineId + ')"/>'
+      );
+      for (let i = 0; i < 2; i += 1) {
+        const dx = Math.cos(t + i * Math.PI) * orbR * 0.2;
+        const dy = Math.sin(t + i * Math.PI) * orbR * 0.16;
+        out.push(
+          '<ellipse cx="' + num(c + dx) + '" cy="' + num(c + dy) + '" rx="' + num(orbR * 0.65) + '" ry="' + num(orbR * 0.24) +
+            '" fill="#ffffff" opacity="0.34" transform="rotate(' + num(deg * 0.5 + i * 90) + ' ' + cx + ' ' + cx +
+            ')" filter="url(#' + blurSoftId + ')" stroke="none"/>'
+        );
+      }
+    } else {
+      // orb-radial: intense bright core + swirling radial mist highlights around perimeter
+      out.push(
+        '<circle cx="' + cx + '" cy="' + cx + '" r="' + num(orbR * 0.52) + '" fill="#ffffff" opacity="0.78" filter="url(#' + blurSoftId + ')" stroke="none"/>'
+      );
+      for (let i = 0; i < 5; i += 1) {
+        const a = t + (i * 2 * Math.PI) / 5;
+        const rx2 = c + Math.cos(a) * orbR * 0.48;
+        const ry2 = c + Math.sin(a) * orbR * 0.48;
+        const rot = (a * 180) / Math.PI;
+        const op = 0.26 + 0.38 * (0.5 + 0.5 * Math.sin(t * 2 + i * 1.256));
+        out.push(
+          '<ellipse cx="' + num(rx2) + '" cy="' + num(ry2) + '" rx="' + num(orbR * 0.44) + '" ry="' + num(orbR * 0.15) +
+            '" fill="#ffffff" opacity="' + num(op) + '" transform="rotate(' + num(rot) + ' ' + num(rx2) + ' ' + num(ry2) +
+            ')" filter="url(#' + blurFineId + ')" stroke="none"/>'
+        );
+      }
+    }
+
+    out.push('</g>');
+    // Crisp subtle rim highlight
+    out.push(
+      '<circle cx="' + cx + '" cy="' + cx + '" r="' + num(orbR) + '" fill="none" stroke="#ffffff" stroke-width="' +
+        num(Math.max(0.5, size * 0.025)) + '" opacity="0.28"/>'
+    );
+  }
+
+  /** Render one of the 5 3D particle sphere / orbital ring indicators. */
+  function renderDotsAnim(out, anim, size, color, phase) {
+    const c = size / 2;
+    const R = size * 0.42;
+    const t = phase * 2 * Math.PI;
+    const pts = [];
+    let dotScale = 0.025;
+    let minOp = 0.2;
+    let maxOp = 0.95;
+
+    if (anim === 'dots-sparse') {
+      // Sparse, subtle dotted spherical cluster gently rotating in 3D
+      dotScale = 0.022;
+      minOp = 0.12;
+      maxOp = 0.58;
+      const n = 36;
+      const golden = Math.PI * (3 - Math.sqrt(5));
+      const ax = 0.35 * Math.sin(t);
+      for (let i = 0; i < n; i += 1) {
+        const y0 = 1 - (i / (n - 1)) * 2;
+        const rad = Math.sqrt(Math.max(0, 1 - y0 * y0));
+        const theta = golden * i;
+        const breathe = 0.9 + 0.1 * Math.sin(t + i * 0.7);
+        const p = rot3D(Math.cos(theta) * rad * breathe, y0 * breathe, Math.sin(theta) * rad * breathe, ax, t, 0);
+        pts.push(p);
+      }
+    } else if (anim === 'dots-mesh') {
+      // Medium-density swirling mesh-like arcs rotating & morphing in 3D
+      dotScale = 0.025;
+      minOp = 0.2;
+      maxOp = 0.92;
+      const arcs = 4;
+      const perArc = 14;
+      const ax = 0.42 + 0.24 * Math.cos(t);
+      for (let a = 0; a < arcs; a += 1) {
+        const baseLon = (a * Math.PI) / arcs;
+        for (let i = 0; i < perArc; i += 1) {
+          const u = (i / perArc) * 2 * Math.PI;
+          const wave = 0.26 * Math.sin(u * 2 + t + a * 1.5);
+          const lat = Math.sin(u) * 0.85 + wave * 0.35;
+          const lon = baseLon + u + wave;
+          const cl = Math.cos(lat);
+          const p = rot3D(cl * Math.cos(lon), Math.sin(lat), cl * Math.sin(lon), ax, t, 0.2 * Math.sin(t));
+          pts.push(p);
+        }
+      }
+    } else if (anim === 'dots-spiral') {
+      // Dense 3D sphere of bright dots along curved spiral/meridian lines
+      dotScale = 0.025;
+      minOp = 0.18;
+      maxOp = 0.96;
+      const arms = 6;
+      const perArm = 12;
+      for (let a = 0; a < arms; a += 1) {
+        const armAngle = (a * 2 * Math.PI) / arms;
+        for (let i = 0; i < perArm; i += 1) {
+          const v = (i + 0.5) / perArm;
+          const phi = (v - 0.5) * Math.PI * 0.92;
+          const theta = armAngle + phi * 1.45;
+          const cp = Math.cos(phi);
+          const p = rot3D(cp * Math.cos(theta), Math.sin(phi), cp * Math.sin(theta), 0.45, t, 0.18);
+          pts.push(p);
+        }
+      }
+    } else if (anim === 'dots-bands') {
+      // Vivid 3D sphere of bright dots grouped in undulating, swirling wave bands
+      dotScale = 0.028;
+      minOp = 0.26;
+      maxOp = 1.0;
+      const bands = 4;
+      const perBand = 16;
+      const ax = 0.28 * Math.sin(t);
+      for (let b = 0; b < bands; b += 1) {
+        const baseLat = ((b + 0.5) / bands - 0.5) * Math.PI * 0.78;
+        for (let i = 0; i < perBand; i += 1) {
+          const lon = (i / perBand) * 2 * Math.PI + b * 0.35;
+          const lat = clamp(baseLat + 0.28 * Math.sin(lon * 2 + t), -1.45, 1.45);
+          const cl = Math.cos(lat);
+          const p = rot3D(cl * Math.cos(lon), Math.sin(lat), cl * Math.sin(lon), ax, t, 0);
+          pts.push(p);
+        }
+      }
+    } else {
+      // dots-orbital: 3 intersecting 3D circular/elliptical dotted rings tumbling like a gyroscope
+      dotScale = 0.021;
+      minOp = 0.22;
+      maxOp = 0.95;
+      const rings = 3;
+      const perRing = 28;
+      const configs = [
+        { ax: 0.95 + t, ay: t, az: 0.2 },
+        { ax: -0.75 + t, ay: t + 2.094, az: 1.05 },
+        { ax: 0.35 - t, ay: t + 4.188, az: -0.95 }
+      ];
+      for (let r = 0; r < rings; r += 1) {
+        const cfg = configs[r];
+        for (let i = 0; i < perRing; i += 1) {
+          const a = (i / perRing) * 2 * Math.PI;
+          const p = rot3D(Math.cos(a), Math.sin(a), 0, cfg.ax, cfg.ay, cfg.az);
+          pts.push(p);
+        }
+      }
+    }
+
+    pts.sort(function (a, b) { return a.z - b.z; });
+    for (let i = 0; i < pts.length; i += 1) {
+      const p = pts[i];
+      const depth = (p.z + 1) * 0.5;
+      const persp = 0.82 + 0.18 * p.z;
+      const px = c + p.x * R * persp;
+      const py = c + p.y * R * persp;
+      const dr = Math.max(0.45, size * dotScale * (0.55 + 0.55 * depth));
+      const op = clamp01(minOp + (maxOp - minOp) * depth);
+      out.push(
+        '<circle cx="' + num(px) + '" cy="' + num(py) + '" r="' + num(dr) +
+          '" fill="' + color + '" opacity="' + num(op) + '" stroke="none"/>'
+      );
+    }
+  }
 
   /**
    * workingSvg({ size, stroke, anim, color, trackColor, phase })
@@ -417,6 +763,12 @@ const WT_CORE = (() => {
             ' stroke="none"/>'
         );
       });
+    } else if (anim.indexOf('grid-') === 0) {
+      renderGridAnim(out, anim, size, color, track, phase);
+    } else if (anim.indexOf('orb-') === 0) {
+      renderOrbAnim(out, anim, size, color, phase);
+    } else if (anim.indexOf('dots-') === 0) {
+      renderDotsAnim(out, anim, size, color, phase);
     }
 
     out.push('</svg>');
@@ -532,7 +884,8 @@ const WT_CORE = (() => {
     approval: 'Approval needed',
     generic: 'Waiting on you',
     gate: 'Waiting on you',
-    busy: 'Working'
+    busy: 'Working',
+    idle: 'Idle'
   };
 
   /** { title, detail, time, fraction|null, tone } — all display decisions for the chip. */
@@ -548,7 +901,9 @@ const WT_CORE = (() => {
       : null;
 
     let time;
-    if (endsAt !== null) {
+    if (kind === 'idle') {
+      time = '';
+    } else if (endsAt !== null) {
       time = formatClock(Math.max(0, endsAt - now));
     } else {
       time = 'waiting ' + formatClock(startedAt === null ? 0 : Math.max(0, now - startedAt));
@@ -584,8 +939,10 @@ const WT_CORE = (() => {
     chipText,
     resolveColor,
     WORKING_ANIMS,
+    IDLE_ANIMS,
     WAITING_ANIMS,
     DEFAULT_WORKING_ANIM,
+    DEFAULT_IDLE_ANIM,
     DEFAULT_WAITING_ANIM,
     workingSvg,
     waitingSvg

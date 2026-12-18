@@ -84,6 +84,9 @@ test('bundle shape and register defaults', async (t) => {
     hideWaitingMessage: false,
     showModelInChip: true,
     workingAnim: 'marching-ring',
+    workingColor: 'accent',
+    idleAnim: 'none',
+    idleColor: 'accent',
     waitingAnim: 'fade-ring',
   });
 
@@ -251,6 +254,58 @@ test('poll fallback: working yields a spinning busy wait, then clears', async ()
   env.setSessions([{ id: 'sess-1', status: 'idle' }]);
   await clock.advance(3000);
   assert.equal(inst.__test.wait(), null, 'busy wait clears when the turn ends');
+  env.dispose();
+});
+
+test('working/idle animation settings persist and idle animation activates when idle', async () => {
+  const { env, inst, clock } = await startEnv();
+  inst.setSettings({
+    workingAnim: 'dots-bands',
+    workingColor: '#3388ff',
+    idleAnim: 'orb-halo',
+    idleColor: '#aa66ff',
+    waitingAnim: 'orbit-track',
+  });
+  const s = inst.settings();
+  assert.equal(s.workingAnim, 'dots-bands');
+  assert.equal(s.workingColor, '#3388ff');
+  assert.equal(s.idleAnim, 'orb-halo');
+  assert.equal(s.idleColor, '#aa66ff');
+  assert.equal(s.waitingAnim, 'orbit-track');
+
+  // With idleAnim enabled, idle state produces an idle model.
+  let model = inst.__test.model();
+  assert.ok(model, 'idle model active when idleAnim != none');
+  assert.equal(model.kind, 'idle');
+  assert.equal(model.title, 'Idle');
+  assert.equal(model.time, '');
+  assert.equal(model.idleAnim, 'orb-halo');
+  assert.equal(model.color, '#aa66ff');
+  assert.equal(model.sendColor, '#aa66ff');
+
+  // Busy turn takes priority and uses workingAnim + workingColor.
+  env.setSessions([{ id: 'sess-1', status: 'working' }]);
+  await clock.advance(3000);
+  model = inst.__test.model();
+  assert.equal(model.kind, 'busy');
+  assert.equal(model.workingAnim, 'dots-bands');
+  assert.equal(model.color, '#3388ff');
+  assert.equal(model.sendColor, '#3388ff');
+
+  // Returning to idle restores the idle animation.
+  env.setSessions([{ id: 'sess-1', status: 'idle' }]);
+  await clock.advance(3000);
+  model = inst.__test.model();
+  assert.equal(model.kind, 'idle');
+  assert.equal(model.idleAnim, 'orb-halo');
+
+  // Dismissing idle hides it until next turn or setting change.
+  inst.__test.dismiss();
+  assert.equal(inst.__test.model(), null);
+
+  // Switching idleAnim back to 'none' disables idle display.
+  inst.setSettings({ idleAnim: 'none' });
+  assert.equal(inst.__test.model(), null);
   env.dispose();
 });
 

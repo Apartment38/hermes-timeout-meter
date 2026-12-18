@@ -160,13 +160,15 @@ Worth knowing before installing, in the terms the catalog asks plugins to disclo
   and displays it as the chip's detail text when the `showModelInChip` toggle is on. No
   config writes, no persistent storage for this value.
 - **Stores its own settings** in the app's per-plugin storage (booleans, animation
-  names, and separate preset + four colour slots for the waiting ring and the ring
-  around send). No credentials, no other plugin's data, no files.
-- **Injects animated SVG markup into the chip area and its settings previews** when the
-  agent is busy or waiting (and beside each animation dropdown, looping the selected
-  working or waiting animation). The SVG for each animation type is self-contained
-  (geometry + colour-resolved `<style>` keyframes) and mounted via
-  `dangerouslySetInnerHTML` — all colour and geometry input goes through the
+  names, working/idle overlay colours, and separate preset + four colour slots for
+  the waiting ring and the ring around send). No credentials, no other plugin's
+  data, no files.
+- **Injects animated SVG markup into the chip area, send ring, and its settings previews**
+  when the agent is busy, waiting, or idle (when an idle animation is selected; and beside
+  each animation dropdown, looping the selected working, idle, or waiting animation). The
+  SVG for each animation type — including the 5×5 pixel-grid indicators, glowing plasma
+  orbs, and 3D particle spheres/orbitals — is self-contained and mounted via
+  `dangerouslySetInnerHTML`. All colour and geometry input goes through the
   `resolveColor` guard that only allows theme tokens (`accent`, `green`, `yellow`, `red`)
   or `#rrggbb` hex values; everything else falls back to `accent`.
 - **No shell commands, no network fetches, no telemetry, no background processes.**
@@ -175,12 +177,12 @@ Worth knowing before installing, in the terms the catalog asks plugins to disclo
 
 ## Using it
 
-Controls live in **Settings → Plugins → Hermes Timeout Meter**: two enable switches, the preset
-row, the four colour slots, a live preview ring and a test button. A separate **Ring around
-send** section directly below its toggle has its own live send-button ring preview, preset and four band colours,
-independent of the waiting ring; when **Ring around send** is switched off, that section
-collapses to a greyed-out header with its controls hidden. The settings page also
-shows the **Clarify timeout** Hermes is actually using (`agent.clarify_timeout`, read live
+Controls live in **Settings → Plugins → Hermes Timeout Meter**: the **Ring around send**
+toggle and its customization section (live send-button ring preview, preset, and four band
+colours, independent of the waiting ring) sit at the top of the page; when **Ring around
+send** is switched off, that section collapses to a greyed-out header with its controls
+hidden. Below it sit the chat-chip switch, test button, notice/model toggles, and the
+**Clarify timeout** Hermes is actually using (`agent.clarify_timeout`, read live
 from config) with the command to change it yourself plus **Copy command** and
 **Refresh from Hermes** buttons — the plugin displays and follows the value; it never
 changes Hermes config. The same actions
@@ -193,11 +195,14 @@ blocking the composer:
 - `Hermes Timeout Meter: toggle show model in chip`
 - `Hermes Timeout Meter: preview a 15s wait`
 
-The settings page also includes two dropdowns to choose **loading animations**: one for
-when the agent is *working* and one for when it's *waiting* (countdown ring track). Each
-dropdown has a live preview beside it — the working one loops the indeterminate animation,
-the waiting one loops the 15s countdown with the selected track animation. Both choices
-apply to the chip and the ring around send.
+The settings page also includes three dropdowns to choose **loading animations**: one for
+when the agent is *working*, one for when it is *idle* (default **None (off)**, sharing
+all the same animation options as working), and one for when it is *waiting* (countdown
+ring track). Working and idle animations include 5 classic ring/dot indicators plus 15
+indicators (5×5 pixel-grid waves, glowing plasma orbs, and 3D particle spheres/orbital
+rings), each customizable with a theme-token or `#rrggbb` colour overlay. Each dropdown
+has a live preview beside it, and all choices apply to both the chip and the ring around
+send.
 
 The preview command is the fastest way to see the timer without waiting for a real
 prompt.
@@ -217,6 +222,9 @@ Settings persist per profile through the plugin's own storage namespace. Default
   "sendSlots": ["accent", "green", "yellow", "red"],
   "timeoutSec": 600,
   "workingAnim": "marching-ring",
+  "workingColor": "accent",
+  "idleAnim": "none",
+  "idleColor": "accent",
   "waitingAnim": "fade-ring"
 }
 ```
@@ -234,8 +242,8 @@ the same way.
 | `session.active_list` status | What is drawn |
 |---|---|
 | `waiting` | a gate: the chip counts down and the ring starts full, then fades away counter-clockwise from 12 o'clock, one percent per percent of `timeoutSec`, gone when it elapses |
-| `working` | a live turn: both rings spin under a chip reading **Working**, with no deadline and no action needed |
-| anything else | nothing |
+| `working` | a live turn: both rings play the selected working animation (tinted by `workingColor`) under a chip reading **Working**, with no deadline and no action needed |
+| anything else | nothing when `idleAnim` is `none`; otherwise plays the selected idle animation (tinted by `idleColor`) under a chip reading **Idle** |
 
 `working` is not specific to approvals. It is the state of any turn in progress, and it is
 the only state an approval ever reports, so the spin is how approvals surface: measured on

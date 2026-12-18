@@ -17,6 +17,7 @@ const WT_UI = (function () {
 
   /** Band labels, index === slot index === CORE.bandIndex(fraction). */
   var MARCH_MS = 1500;
+  var VIDEO_ANIM_MS = 3200;
   var BAND_LABELS = ['100-75%', '75-50%', '50-25%', '25-0%'];
 
   /** Fallback swatch for `<input type="color">` when a slot holds a token. This is a
@@ -93,6 +94,13 @@ const WT_UI = (function () {
       return 'var(--ui-accent)';
     }
 
+    function safeColorValue(value) {
+      var v = str(value).trim().toLowerCase();
+      if (tokens().indexOf(v) !== -1) return v;
+      if (HEX_RE.test(v)) return v;
+      return 'accent';
+    }
+
     /**
      * Allowlisted slot values (token name or #rrggbb) for handing to a child
      * component: raw settings strings never ride along in element props.
@@ -100,10 +108,7 @@ const WT_UI = (function () {
     function safeSlotValues(values) {
       var list = Array.isArray(values) ? values : [];
       return [0, 1, 2, 3].map(function (i) {
-        var v = str(list[i]);
-        if (tokens().indexOf(v) !== -1) return v;
-        if (HEX_RE.test(v)) return v.toLowerCase();
-        return 'accent';
+        return safeColorValue(list[i]);
       });
     }
 
@@ -214,12 +219,14 @@ const WT_UI = (function () {
         var indeterminate = fraction === null || fraction === undefined;
         // When an animation is specified, dispatch to the matching SVG generator.
         if (indeterminate && typeof anim === 'string' && anim !== 'marching-ring' && typeof CORE.workingSvg === 'function') {
+          var isVideoAnim = anim.indexOf('grid-') === 0 || anim.indexOf('orb-') === 0 || anim.indexOf('dots-') === 0;
+          var cycleMs = isVideoAnim ? VIDEO_ANIM_MS : MARCH_MS;
           var out = CORE.workingSvg({
             size: size,
             stroke: stroke,
             anim: anim,
             color: color,
-            phase: (Date.now() % MARCH_MS) / MARCH_MS
+            phase: (Date.now() % cycleMs) / cycleMs
           });
           return safeSvg(out);
         }
@@ -570,17 +577,122 @@ const WT_UI = (function () {
       var animSection = null;
       var coreAnims = typeof CORE !== 'undefined' ? CORE : {};
       var workingOpts = coreAnims.WORKING_ANIMS;
+      var idleOpts = coreAnims.IDLE_ANIMS || (workingOpts && typeof workingOpts === 'object'
+        ? Object.assign({ none: { label: 'None (off)' } }, workingOpts)
+        : null);
       var waitingOpts = coreAnims.WAITING_ANIMS;
       var defaultWorking = coreAnims.DEFAULT_WORKING_ANIM || 'marching-ring';
+      var defaultIdle = coreAnims.DEFAULT_IDLE_ANIM || 'none';
       var defaultWaiting = coreAnims.DEFAULT_WAITING_ANIM || 'fade-ring';
+      var safeWorkingColor = safeColorValue(settings.workingColor);
+      var safeIdleColor = safeColorValue(settings.idleColor);
       var hasAnims = workingOpts && typeof workingOpts === 'object' && Object.keys(workingOpts).length > 0;
       if (hasAnims) {
-        function animSelect(key, label, options, currentVal, fallback, kind) {
+        function colorOverlayRow(field, label, currentVal, tokenAttr, hexAttr, dimmed) {
+          var value = safeColorValue(currentVal);
+          var isHex = HEX_RE.test(value);
+          var isToken = tokens().indexOf(value) !== -1;
+          var options = tokens().map(function (t) {
+            return jsx('option', { key: 'o-' + t, value: t, children: t });
+          });
+          if (isHex || !isToken) {
+            options = [jsx('option', { key: 'o-custom', value: '', children: 'custom' })].concat(options);
+          }
+          var selProps = {
+            key: 'select',
+            'aria-label': label + ' colour token',
+            value: isToken ? value : '',
+            onChange: function (ev) {
+              var next = ev && ev.target ? ev.target.value : '';
+              var p = {};
+              p[field] = next || PLACEHOLDER_HEX;
+              patch(p);
+            },
+            style: {
+              flex: '1 1 auto',
+              minWidth: 0,
+              font: 'inherit',
+              fontSize: '12px',
+              padding: '3px 4px',
+              borderRadius: '6px',
+              border: '1px solid var(--ui-stroke-secondary)',
+              background: 'var(--ui-bg-elevated)',
+              color: 'var(--ui-text-primary)'
+            },
+            children: options
+          };
+          selProps[tokenAttr] = true;
+          var hexProps = {
+            key: 'hex',
+            type: 'color',
+            'aria-label': label + ' custom hex colour',
+            value: isHex ? value.toLowerCase() : PLACEHOLDER_HEX,
+            onChange: function (ev) {
+              var next = ev && ev.target ? ev.target.value : '';
+              var p = {};
+              p[field] = HEX_RE.test(str(next)) ? str(next).toLowerCase() : PLACEHOLDER_HEX;
+              patch(p);
+            },
+            style: {
+              flex: '0 0 auto',
+              width: '26px',
+              height: '22px',
+              padding: 0,
+              border: '1px solid var(--ui-stroke-secondary)',
+              borderRadius: '6px',
+              background: 'transparent',
+              cursor: 'pointer'
+            }
+          };
+          hexProps[hexAttr] = true;
+          return jsx('div', {
+            key: field,
+            'data-wt-anim-color': field,
+            style: {
+              display: 'flex',
+              alignItems: 'center',
+              gap: '8px',
+              paddingLeft: '12px',
+              minWidth: 0,
+              opacity: dimmed ? 0.45 : 1
+            },
+            children: [
+              jsx('span', {
+                key: 'l',
+                style: { fontSize: '11px', color: 'var(--ui-text-tertiary)', whiteSpace: 'nowrap' },
+                children: 'Colour overlay'
+              }),
+              jsx('span', {
+                key: 'swatch',
+                'aria-hidden': true,
+                style: {
+                  flex: '0 0 auto',
+                  width: '12px',
+                  height: '12px',
+                  borderRadius: '999px',
+                  border: '1px solid var(--ui-stroke-secondary)',
+                  background: resolve(value)
+                }
+              }),
+              jsx('select', selProps),
+              jsx('input', hexProps)
+            ]
+          });
+        }
+
+        function animSelect(key, label, options, currentVal, fallback, kind, overlayColor) {
           var cur = animName(options, currentVal, fallback);
           var optEls = Object.keys(options).map(function (k) {
             var lbl = (options[k] && options[k].label) || k;
             return jsx('option', { key: k, value: k, children: lbl });
           });
+          var previewProps = {
+            key: 'preview',
+            kind: kind,
+            anim: cur,
+            slots: safeSlots
+          };
+          if (overlayColor) previewProps.color = overlayColor;
           return jsx('div', {
             key: key,
             'data-wt-anim-selector': key,
@@ -588,7 +700,7 @@ const WT_UI = (function () {
             children: [
               jsx('span', {
                 key: 'l',
-                style: { fontSize: '12px', color: 'var(--ui-text-secondary)', whiteSpace: 'nowrap' },
+                style: { fontSize: '12px', color: 'var(--ui-text-secondary)', whiteSpace: 'nowrap', minWidth: '52px' },
                 children: label
               }),
               jsx('select', {
@@ -615,15 +727,11 @@ const WT_UI = (function () {
                 },
                 children: optEls
               }),
-              jsx(AnimPreview, {
-                key: 'preview',
-                kind: kind,
-                anim: cur,
-                slots: safeSlots
-              })
+              jsx(AnimPreview, previewProps)
             ]
           });
         }
+        var currentIdleAnim = animName(idleOpts, settings.idleAnim, defaultIdle);
         animSection = jsx('div', {
           key: 'anims',
           style: { display: 'flex', flexDirection: 'column', gap: '8px' },
@@ -633,7 +741,10 @@ const WT_UI = (function () {
               style: { fontSize: '11px', color: 'var(--ui-text-tertiary)' },
               children: 'Animations'
             }),
-            animSelect('workingAnim', 'Working', workingOpts, settings.workingAnim, defaultWorking, 'working'),
+            animSelect('workingAnim', 'Working', workingOpts, settings.workingAnim, defaultWorking, 'working', safeWorkingColor),
+            colorOverlayRow('workingColor', 'Working animation', safeWorkingColor, 'data-wt-working-color-token', 'data-wt-working-color-hex', false),
+            animSelect('idleAnim', 'Idle', idleOpts, settings.idleAnim, defaultIdle, 'idle', safeIdleColor),
+            colorOverlayRow('idleColor', 'Idle animation', safeIdleColor, 'data-wt-idle-color-token', 'data-wt-idle-color-hex', currentIdleAnim === 'none'),
             animSelect('waitingAnim', 'Waiting', waitingOpts, settings.waitingAnim, defaultWaiting, 'waiting')
           ]
         });
@@ -780,6 +891,8 @@ const WT_UI = (function () {
             key: 'switches',
             style: { display: 'flex', flexDirection: 'column', gap: '10px' },
             children: [
+              switchRow('sendRing', 'Ring around send', 'Ring drawn on the send button'),
+              sendRingSection,
               switchRow('chatChip', 'Chat chip', 'Chip above the composer'),
               jsx('button', {
                 key: 'test',
@@ -789,8 +902,6 @@ const WT_UI = (function () {
                 style: buttonStyle(false),
                 children: 'Test 15s wait'
               }),
-              switchRow('sendRing', 'Ring around send', 'Ring drawn on the send button'),
-              sendRingSection,
               switchRow('hideWaitingMessage', 'Hide waiting notice', 'Hide "Waiting for <model>" from the chat transcript'),
               switchRow('showModelInChip', 'Show model in chip', 'Show model name in the chip when working'),
               jsx('div', {
@@ -988,20 +1099,29 @@ const WT_UI = (function () {
       var showModel = model.showModelInChip && model.hostModelName;
       var effectiveDetail = showModel && !info.detail ? String(model.hostModelName) : info.detail;
       // Pass the animation preset to ringMarkup so custom loading animations
-      // (spinner, orbit, pulse-ring, etc.) can replace the default ring SVG.
-      // workingAnim applies when indeterminate (busy/thinking); waitingAnim
-      // when determinate (countdown with a deadline).
-      var chipAnim = info.fraction === null
-        ? (model.workingAnim || 'marching-ring')
-        : (model.waitingAnim || 'fade-ring');
+      // (spinner, orbit, pulse-ring, video indicators, etc.) can replace the
+      // default ring SVG. idleAnim applies when idle; workingAnim when
+      // indeterminate (busy/thinking); waitingAnim when determinate (countdown).
+      var isIdle = model.kind === 'idle';
+      var chipAnim = isIdle
+        ? (model.idleAnim || 'none')
+        : info.fraction === null
+          ? (model.workingAnim || 'marching-ring')
+          : (model.waitingAnim || 'fade-ring');
+      if (isIdle && chipAnim === 'none') return null;
+      var chipColor = isIdle
+        ? (model.idleColor || modelColor(model, 1))
+        : info.fraction === null
+          ? (model.workingColor || modelColor(model, 1))
+          : modelColor(model, info.fraction);
       var svg = ringMarkup(
         18,
         2,
         info.fraction,
-        modelColor(model, info.fraction === null ? 1 : info.fraction),
+        chipColor,
         info.fraction === null,
         chipAnim,
-        info.fraction !== null
+        !isIdle && info.fraction !== null
       );
 
       var children = [
@@ -1196,17 +1316,20 @@ const WT_UI = (function () {
      * new option repaints the preview without recreating the interval.
      */
     function AnimPreview(props) {
-      var kind = str(props && props.kind) === 'waiting' ? 'waiting' : 'working';
+      var rawKind = str(props && props.kind);
+      var kind = rawKind === 'waiting' ? 'waiting' : rawKind === 'idle' ? 'idle' : 'working';
       var anim = str(props && props.anim);
       var slots = safeSlotValues(props && props.slots);
+      var explicitColor = props && props.color ? safeColorValue(props.color) : '';
       var ref = useRef(null);
       var liveRef = useRef(null);
-      liveRef.current = { kind: kind, anim: anim, slots: slots };
+      liveRef.current = { kind: kind, anim: anim, slots: slots, color: explicitColor };
 
       function frame(live) {
         var l = live || {};
         var useSlots = l.slots || slots;
         var useAnim = l.anim || anim;
+        if (l.kind === 'idle' && useAnim === 'none') return '';
         if (l.kind === 'waiting') {
           var frac = 1 - ((Date.now() % ANIM_PREVIEW_MS) / ANIM_PREVIEW_MS);
           return ringMarkup(
@@ -1223,7 +1346,7 @@ const WT_UI = (function () {
           ANIM_PREVIEW_SIZE,
           ANIM_PREVIEW_STROKE,
           null,
-          rawColorFor(useSlots, 1),
+          l.color || rawColorFor(useSlots, 1),
           true,
           useAnim,
           false
@@ -1233,20 +1356,20 @@ const WT_UI = (function () {
       useEffect(function () {
         if (typeof document === 'undefined') return undefined;
         var alive = true;
-        var lastSvg = '';
+        var lastSvg = null;
         function tick() {
           if (!alive) return;
           var el = ref.current;
           if (!el) return;
           var svg = frame(liveRef.current);
-          if (svg && svg !== lastSvg) { el.innerHTML = svg; lastSvg = svg; }
+          if (svg !== lastSvg) { el.innerHTML = svg; lastSvg = svg; }
         }
         tick();
         var timer = setInterval(tick, 100);
         return function () { alive = false; clearInterval(timer); };
       }, []);
 
-      var label = kind === 'waiting' ? 'Waiting' : 'Working';
+      var label = kind === 'waiting' ? 'Waiting' : kind === 'idle' ? 'Idle' : 'Working';
       return jsx('span', {
         ref: ref,
         'data-wt-anim-preview': kind,
@@ -1376,14 +1499,23 @@ const WT_UI = (function () {
 
       // Kept current on every render so the rAF loop never needs to re-subscribe.
       var fraction = model && isNum(model.fraction) ? clamp01(model.fraction) : null;
-      var sendAnim = fraction === null
-        ? ((model && model.workingAnim) || 'marching-ring')
-        : ((model && model.waitingAnim) || 'fade-ring');
+      var isIdle = !!(model && model.kind === 'idle');
+      var sendAnim = isIdle
+        ? ((model && model.idleAnim) || 'none')
+        : fraction === null
+          ? ((model && model.workingAnim) || 'marching-ring')
+          : ((model && model.waitingAnim) || 'fade-ring');
+      var sendCol = isIdle
+        ? ((model && model.idleColor) || sendColorFor(model, 1))
+        : fraction === null
+          ? ((model && model.workingColor) || sendColorFor(model, 1))
+          : sendColorFor(model, fraction);
       liveRef.current = {
         fraction: fraction,
-        color: sendColorFor(model, fraction === null ? 1 : fraction),
+        color: sendCol,
         animate: true,
-        anim: sendAnim
+        anim: sendAnim,
+        isIdle: isIdle
       };
 
       var active = !!model && typeof document !== 'undefined';
@@ -1428,9 +1560,10 @@ const WT_UI = (function () {
           var rect = btn.getBoundingClientRect ? btn.getBoundingClientRect() : null;
           var arect = a && a.getBoundingClientRect ? a.getBoundingClientRect() : null;
           if (!rect || !arect || (!rect.width && !rect.height)) { hide(); return; }
-          var live = liveRef.current || { fraction: null, color: 'var(--ui-accent)', animate: true, anim: 'marching-ring' };
+          var live = liveRef.current || { fraction: null, color: 'var(--ui-accent)', animate: true, anim: 'marching-ring', isIdle: false };
+          if (live.isIdle && live.anim === 'none') { hide(); return; }
           var size = Math.max(8, Math.round(rect.height) + 6);
-          var svg = ringMarkup(size, 3, live.fraction, live.color, true, live.anim, live.fraction !== null);
+          var svg = ringMarkup(size, 3, live.fraction, live.color, true, live.anim, !live.isIdle && live.fraction !== null);
           if (!svg) { hide(); return; }
           // Safe: `svg` comes from CORE.ringSvg, which validates colour/geometry via
           // resolveColor, and safeSvg() additionally refuses <script>/on*/javascript:.

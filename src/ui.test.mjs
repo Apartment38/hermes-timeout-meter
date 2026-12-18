@@ -271,11 +271,17 @@ test('SettingsPage: live 48px preview ring and Test 15s wait hook', () => {
   assert.match(html, /data-size="48"/);
   assert.equal(renderedRing.props.style.width, '48px');
 
-  // The Test button sits directly below the chat-chip toggle; new toggle switches
-  // follow the sendRing switch.
+  // Ring around send and its customization live at the top of Settings,
+  // followed by the chat-chip toggle, Test button, and remaining switches.
   const order = findAll(tree, (n) => isElement(n) && (n.props['data-wt-switch'] !== undefined || n.props['data-wt-test'] !== undefined))
     .map((n) => (n.props['data-wt-test'] !== undefined ? 'TEST' : n.props['data-wt-switch']));
-  assert.deepEqual(order.slice(0, 5), ['chatChip', 'TEST', 'sendRing', 'hideWaitingMessage', 'showModelInChip']);
+  assert.deepEqual(order.slice(0, 5), ['sendRing', 'chatChip', 'TEST', 'hideWaitingMessage', 'showModelInChip']);
+
+  const serializedTop = JSON.stringify(tree);
+  assert.ok(
+    serializedTop.indexOf('data-wt-send-ring-section') < serializedTop.indexOf('"data-wt-row":"chatChip"'),
+    'ring-around-send customization section precedes chatChip at the top of the page'
+  );
 
   // The animated preview sits to the left of the colour pickers.
   const serialized = JSON.stringify(tree);
@@ -308,12 +314,20 @@ test('SettingsPage: hostile slot value never reaches markup', () => {
   assert.ok(html.indexOf('var(--ui-green)') !== -1);
 });
 
-test('SettingsPage: live previews for both working and waiting animations', () => {
+test('SettingsPage: live previews for working, idle, and waiting animations plus overlay colours', () => {
   const animCore = Object.assign({}, CORE, {
     WORKING_ANIMS: {
       'marching-ring': { label: 'Marching Ring' },
       'spinner': { label: 'Spinner' },
-      'orbit': { label: 'Orbit' }
+      'orbit': { label: 'Orbit' },
+      'dots-bands': { label: 'Particles: Wave Sphere' }
+    },
+    IDLE_ANIMS: {
+      'none': { label: 'None (off)' },
+      'marching-ring': { label: 'Marching Ring' },
+      'spinner': { label: 'Spinner' },
+      'orbit': { label: 'Orbit' },
+      'dots-bands': { label: 'Particles: Wave Sphere' }
     },
     WAITING_ANIMS: {
       'fade-ring': { label: 'Fade Ring' },
@@ -321,10 +335,11 @@ test('SettingsPage: live previews for both working and waiting animations', () =
       'orbit-track': { label: 'Orbit Track' }
     },
     DEFAULT_WORKING_ANIM: 'marching-ring',
+    DEFAULT_IDLE_ANIM: 'none',
     DEFAULT_WAITING_ANIM: 'fade-ring',
     workingSvg(opts) {
       const o = opts || {};
-      return '<svg data-kind="working" data-anim="' + o.anim + '" data-size="' + o.size + '"></svg>';
+      return '<svg data-kind="working" data-anim="' + o.anim + '" data-size="' + o.size + '" data-color="' + resolveColor(o.color) + '"></svg>';
     },
     waitingSvg(opts) {
       const o = opts || {};
@@ -337,12 +352,15 @@ test('SettingsPage: live previews for both working and waiting animations', () =
   const settings = {
     slots: ['accent', 'green', 'yellow', 'red'],
     workingAnim: 'spinner',
+    workingColor: '#22cc88',
+    idleAnim: 'dots-bands',
+    idleColor: 'yellow',
     waitingAnim: 'pulse-track'
   };
   const tree = ui.SettingsPage({ settings, setSettings: (s) => calls.push(s) });
 
   const rows = findAll(tree, (n) => isElement(n) && n.props['data-wt-anim-selector'] !== undefined);
-  assert.deepEqual(rows.map((r) => r.props['data-wt-anim-selector']), ['workingAnim', 'waitingAnim']);
+  assert.deepEqual(rows.map((r) => r.props['data-wt-anim-selector']), ['workingAnim', 'idleAnim', 'waitingAnim']);
 
   const parts = rows.map((row) => {
     const list = row.props.children;
@@ -352,19 +370,35 @@ test('SettingsPage: live previews for both working and waiting animations', () =
     };
   });
   assert.ok(parts[0].select && parts[0].preview, 'working row has select + preview');
-  assert.ok(parts[1].select && parts[1].preview, 'waiting row has select + preview');
+  assert.ok(parts[1].select && parts[1].preview, 'idle row has select + preview');
+  assert.ok(parts[2].select && parts[2].preview, 'waiting row has select + preview');
 
   const workingEl = parts[0].preview.type(parts[0].preview.props);
-  const waitingEl = parts[1].preview.type(parts[1].preview.props);
+  const idleEl = parts[1].preview.type(parts[1].preview.props);
+  const waitingEl = parts[2].preview.type(parts[2].preview.props);
   assert.equal(workingEl.props['data-wt-anim-preview'], 'working');
   assert.equal(workingEl.props['data-wt-anim-name'], 'spinner');
   assert.match(workingEl.props.dangerouslySetInnerHTML.__html, /data-kind="working"/);
   assert.match(workingEl.props.dangerouslySetInnerHTML.__html, /data-anim="spinner"/);
+  assert.match(workingEl.props.dangerouslySetInnerHTML.__html, /data-color="#22cc88"/);
   assert.match(workingEl.props.dangerouslySetInnerHTML.__html, /data-size="28"/);
+  assert.equal(idleEl.props['data-wt-anim-preview'], 'idle');
+  assert.equal(idleEl.props['data-wt-anim-name'], 'dots-bands');
+  assert.match(idleEl.props.dangerouslySetInnerHTML.__html, /data-anim="dots-bands"/);
+  assert.match(idleEl.props.dangerouslySetInnerHTML.__html, /data-color="var\(--ui-yellow\)"/);
   assert.equal(waitingEl.props['data-wt-anim-preview'], 'waiting');
   assert.equal(waitingEl.props['data-wt-anim-name'], 'pulse-track');
   assert.match(waitingEl.props.dangerouslySetInnerHTML.__html, /data-kind="waiting"/);
   assert.match(waitingEl.props.dangerouslySetInnerHTML.__html, /data-anim="pulse-track"/);
+
+  // Overlay colour pickers write workingColor and idleColor through setSettings.
+  const workHex = findAll(tree, (n) => isElement(n) && n.props['data-wt-working-color-hex'] === true)[0];
+  const idleTok = findAll(tree, (n) => isElement(n) && n.props['data-wt-idle-color-token'] === true)[0];
+  assert.ok(workHex && idleTok, 'working and idle overlay colour controls rendered');
+  workHex.props.onChange({ target: { value: '#4466ff' } });
+  assert.equal(calls[0].workingColor, '#4466ff');
+  idleTok.props.onChange({ target: { value: 'green' } });
+  assert.equal(calls[1].idleColor, 'green');
 
   // The big 15s band preview follows the selected waiting animation too.
   const big = findAll(tree, (n) => isElement(n) && n.type === ui.AnimatedPreview)[0];
@@ -373,17 +407,21 @@ test('SettingsPage: live previews for both working and waiting animations', () =
   assert.match(bigEl.props.dangerouslySetInnerHTML.__html, /data-kind="waiting"[^>]*data-anim="pulse-track"|data-anim="pulse-track"/);
 
   // Changing a dropdown writes the picked animation through setSettings.
-  parts[1].select.props.onChange({ target: { value: 'orbit-track' } });
-  assert.equal(calls[0].waitingAnim, 'orbit-track');
+  parts[2].select.props.onChange({ target: { value: 'orbit-track' } });
+  assert.equal(calls[2].waitingAnim, 'orbit-track');
   parts[0].select.props.onChange({ target: { value: 'bogus' } });
-  assert.equal(calls[1].workingAnim, 'spinner', 'unknown selection keeps the current value');
+  assert.equal(calls[3].workingAnim, 'spinner', 'unknown selection keeps the current value');
+  parts[1].select.props.onChange({ target: { value: 'none' } });
+  assert.equal(calls[4].idleAnim, 'none');
 });
 
 test('SettingsPage: unknown animation settings fall back to the defaults in previews', () => {
   const animCore = Object.assign({}, CORE, {
     WORKING_ANIMS: { 'marching-ring': { label: 'Marching Ring' }, 'spinner': { label: 'Spinner' } },
+    IDLE_ANIMS: { 'none': { label: 'None (off)' }, 'marching-ring': { label: 'Marching Ring' }, 'spinner': { label: 'Spinner' } },
     WAITING_ANIMS: { 'fade-ring': { label: 'Fade Ring' }, 'pulse-track': { label: 'Pulse Track' } },
     DEFAULT_WORKING_ANIM: 'marching-ring',
+    DEFAULT_IDLE_ANIM: 'none',
     DEFAULT_WAITING_ANIM: 'fade-ring',
     workingSvg(opts) {
       return '<svg data-kind="working" data-anim="' + (opts || {}).anim + '"></svg>';
@@ -394,12 +432,15 @@ test('SettingsPage: unknown animation settings fall back to the defaults in prev
   });
   const ui = makeUI({ CORE: animCore });
   const tree = ui.SettingsPage({
-    settings: { slots: ['accent', 'green', 'yellow', 'red'], workingAnim: 'bogus', waitingAnim: null },
+    settings: { slots: ['accent', 'green', 'yellow', 'red'], workingAnim: 'bogus', idleAnim: 'bogus', waitingAnim: null },
     setSettings() {}
   });
   const previews = findAll(tree, (n) => isElement(n) && n.type === ui.AnimPreview);
-  assert.deepEqual(previews.map((p) => p.props.kind), ['working', 'waiting']);
-  assert.deepEqual(previews.map((p) => p.props.anim), ['marching-ring', 'fade-ring']);
+  assert.deepEqual(previews.map((p) => p.props.kind), ['working', 'idle', 'waiting']);
+  assert.deepEqual(previews.map((p) => p.props.anim), ['marching-ring', 'none', 'fade-ring']);
+  // Idle preview with 'none' renders empty markup.
+  const idleRendered = previews[1].type(previews[1].props);
+  assert.equal(idleRendered.props.dangerouslySetInnerHTML.__html, '');
 });
 
 test('AnimPreview ticks the selected working and waiting animations and stops on cleanup', () => {

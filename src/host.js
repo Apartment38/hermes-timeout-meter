@@ -27,8 +27,12 @@ const WT_HOST = (() => {
     hideWaitingMessage: false,
     // Show the model name in the chip when the agent is busy working.
     showModelInChip: true,
-    // Animation preset for the working (busy/thinking) state.
+    // Animation preset + overlay colour for the working (busy/thinking) state.
     workingAnim: 'marching-ring',
+    workingColor: 'accent',
+    // Animation preset + overlay colour when idle ('none' disables idle display).
+    idleAnim: 'none',
+    idleColor: 'accent',
     // Animation preset for the waiting (countdown) state.
     waitingAnim: 'fade-ring',
   };
@@ -69,8 +73,31 @@ const WT_HOST = (() => {
     };
   }
 
-  function cloneSettings(input) {
+  const HEX_RE = /^#[0-9a-f]{6}$/i;
+  const TOKEN_SET = { accent: true, green: true, yellow: true, red: true };
+
+  function cleanColor(value, fallback) {
+    if (typeof value === 'string') {
+      const v = value.trim().toLowerCase();
+      if (TOKEN_SET[v]) return v;
+      if (HEX_RE.test(v)) return v;
+    }
+    return fallback || 'accent';
+  }
+
+  function cloneSettings(input, core) {
     const base = input && typeof input === 'object' ? input : {};
+    const workingTable = core && core.WORKING_ANIMS ? core.WORKING_ANIMS : null;
+    const idleTable = core && core.IDLE_ANIMS ? core.IDLE_ANIMS : null;
+    const waitingTable = core && core.WAITING_ANIMS ? core.WAITING_ANIMS : null;
+    const validWorking = typeof base.workingAnim === 'string' && base.workingAnim &&
+      (!workingTable || Object.prototype.hasOwnProperty.call(workingTable, base.workingAnim));
+    const validIdle = typeof base.idleAnim === 'string' && base.idleAnim &&
+      (base.idleAnim === 'none' ||
+        (idleTable ? Object.prototype.hasOwnProperty.call(idleTable, base.idleAnim)
+          : !workingTable || Object.prototype.hasOwnProperty.call(workingTable, base.idleAnim)));
+    const validWaiting = typeof base.waitingAnim === 'string' && base.waitingAnim &&
+      (!waitingTable || Object.prototype.hasOwnProperty.call(waitingTable, base.waitingAnim));
     return {
       enabled: base.enabled !== false,
       chatChip: base.chatChip !== false,
@@ -94,12 +121,11 @@ const WT_HOST = (() => {
         : DEFAULT_SETTINGS.timeoutSec,
       hideWaitingMessage: base.hideWaitingMessage === true,
       showModelInChip: base.showModelInChip !== false,
-      workingAnim: typeof base.workingAnim === 'string' && typeof core !== 'undefined' && core && core.WORKING_ANIMS && core.WORKING_ANIMS[base.workingAnim]
-        ? base.workingAnim
-        : DEFAULT_SETTINGS.workingAnim,
-      waitingAnim: typeof base.waitingAnim === 'string' && typeof core !== 'undefined' && core && core.WAITING_ANIMS && core.WAITING_ANIMS[base.waitingAnim]
-        ? base.waitingAnim
-        : DEFAULT_SETTINGS.waitingAnim,
+      workingAnim: validWorking ? base.workingAnim : DEFAULT_SETTINGS.workingAnim,
+      workingColor: cleanColor(base.workingColor, DEFAULT_SETTINGS.workingColor),
+      idleAnim: validIdle ? base.idleAnim : DEFAULT_SETTINGS.idleAnim,
+      idleColor: cleanColor(base.idleColor, DEFAULT_SETTINGS.idleColor),
+      waitingAnim: validWaiting ? base.waitingAnim : DEFAULT_SETTINGS.waitingAnim,
     };
   }
 
@@ -140,6 +166,8 @@ const WT_HOST = (() => {
     let poller = null;
     let generic = null;
     let preview = null;
+    let idleDismissed = false;
+    let idleStartedAt = null;
     const waits = new Map();
     const eventOffs = [];
     const mounts = new Map();
@@ -149,12 +177,12 @@ const WT_HOST = (() => {
       try {
         if (ctx && ctx.storage && isFn(ctx.storage.get)) {
           const raw = ctx.storage.get('settings', DEFAULT_SETTINGS);
-          if (raw && typeof raw === 'object') return cloneSettings(raw);
+          if (raw && typeof raw === 'object') return cloneSettings(raw, core);
         }
       } catch (err) {
         /* fall through to defaults */
       }
-      return cloneSettings(DEFAULT_SETTINGS);
+      return cloneSettings(DEFAULT_SETTINGS, core);
     }
 
     const store = atom({
@@ -210,9 +238,9 @@ const WT_HOST = (() => {
     }
 
     function normalizeSettings(patch) {
-      const prev = readState().settings || cloneSettings(DEFAULT_SETTINGS);
+      const prev = readState().settings || cloneSettings(DEFAULT_SETTINGS, core);
       const merged = Object.assign({}, prev, patch || {});
-      const next = cloneSettings(merged);
+      const next = cloneSettings(merged, core);
       if (patch && patch.preset && !patch.slots) {
         const fromPreset = presetSlots(next.preset);
         if (fromPreset) next.slots = fromPreset;
@@ -250,7 +278,7 @@ const WT_HOST = (() => {
     }
 
     function fallbackChipText(wait, at) {
-      const titles = { clarify: 'Waiting on you', approval: 'Approval needed', generic: 'Waiting on you', gate: 'Waiting on you', busy: 'Working' };
+      const titles = { clarify: 'Waiting on you', approval: 'Approval needed', generic: 'Waiting on you', gate: 'Waiting on you', busy: 'Working', idle: 'Idle' };
       const tone = wait.endsAt == null
         ? 'ok'
         : fallbackFraction(wait, at) <= 0.25
@@ -261,9 +289,11 @@ const WT_HOST = (() => {
       return {
         title: titles[wait.kind] || titles.generic,
         detail: wait.reason || '',
-        time: wait.endsAt != null
-          ? fallbackClock(wait.endsAt - at)
-          : 'waiting ' + fallbackClock(at - wait.startedAt),
+        time: wait.kind === 'idle'
+          ? ''
+          : wait.endsAt != null
+            ? fallbackClock(wait.endsAt - at)
+            : 'waiting ' + fallbackClock(at - wait.startedAt),
         fraction: fallbackFraction(wait, at),
         tone,
       };
@@ -278,10 +308,16 @@ const WT_HOST = (() => {
       const text = isFn(core.chipText) ? core.chipText(wait, at) : fallbackChipText(wait, at);
       let color = 'accent';
       let sendColor = 'accent';
-      if (isFn(core.slotColor)) {
+      if (wait.kind === 'idle') {
+        color = settings.idleColor || 'accent';
+        sendColor = settings.idleColor || 'accent';
+      } else if (fraction == null) {
+        color = settings.workingColor || 'accent';
+        sendColor = settings.workingColor || 'accent';
+      } else if (isFn(core.slotColor)) {
         try {
-          if (fraction != null) color = core.slotColor(settings.slots, fraction);
-          sendColor = core.slotColor(settings.sendSlots || settings.slots, fraction == null ? 1 : fraction);
+          color = core.slotColor(settings.slots, fraction);
+          sendColor = core.slotColor(settings.sendSlots || settings.slots, fraction);
         } catch (err) {
           color = 'accent';
           sendColor = 'accent';
@@ -306,7 +342,7 @@ const WT_HOST = (() => {
       return now() < wait.endsAt;
     }
 
-    function pickActive() {
+    function pickActive(settings) {
       if (preview && isLive(preview)) return preview;
       const focus = focusedId();
       let best = null;
@@ -316,6 +352,20 @@ const WT_HOST = (() => {
       });
       if (best) return best;
       if (generic && (!focus || generic.sessionId === focus)) return generic;
+      const s = settings || readState().settings || DEFAULT_SETTINGS;
+      if (s.enabled && s.idleAnim && s.idleAnim !== 'none' && !idleDismissed) {
+        if (idleStartedAt == null) idleStartedAt = now();
+        return {
+          promptId: '__idle__',
+          kind: 'idle',
+          source: 'idle',
+          startedAt: idleStartedAt,
+          endsAt: null,
+          reason: '',
+          sessionId: focus,
+          choices: null,
+        };
+      }
       return null;
     }
 
@@ -346,23 +396,33 @@ const WT_HOST = (() => {
         lastFocused = focus;
         if (generic && generic.sessionId !== focus) generic = null;
         if (preview && preview.sessionId !== focus) preview = null;
+        idleDismissed = false;
+        idleStartedAt = null;
       }
       if (preview && preview.endsAt != null && now() >= preview.endsAt) preview = null;
 
       const current = readState();
-      const wait = pickActive();
-      const model = buildModel(wait, current.settings || DEFAULT_SETTINGS);
+      const activeSettings = current.settings || DEFAULT_SETTINGS;
+      const wait = pickActive(activeSettings);
+      if (wait && wait.kind !== 'idle') {
+        idleDismissed = false;
+        idleStartedAt = null;
+      }
+      const model = buildModel(wait, activeSettings);
       const hostModelName = currentHostModelName();
       if (model) {
         model.hostModelName = hostModelName;
-        model.showModelInChip = (current.settings || DEFAULT_SETTINGS).showModelInChip !== false;
-        model.workingAnim = (current.settings || DEFAULT_SETTINGS).workingAnim;
-        model.waitingAnim = (current.settings || DEFAULT_SETTINGS).waitingAnim;
+        model.showModelInChip = activeSettings.showModelInChip !== false;
+        model.workingAnim = activeSettings.workingAnim;
+        model.workingColor = activeSettings.workingColor;
+        model.idleAnim = activeSettings.idleAnim;
+        model.idleColor = activeSettings.idleColor;
+        model.waitingAnim = activeSettings.waitingAnim;
       }
       const next = {
         wait: wait,
         model: model,
-        settings: current.settings || DEFAULT_SETTINGS,
+        settings: activeSettings,
         hostModelName: hostModelName,
         clarifyTimeout: current.clarifyTimeout != null ? current.clarifyTimeout : null,
         clarifyStatus: current.clarifyStatus || null,
@@ -386,6 +446,7 @@ const WT_HOST = (() => {
       const active = pickActive();
       if (active && active.source === 'event') waits.delete(active.promptId);
       else if (active && active.source === 'poll') generic = null;
+      else if (active && active.source === 'idle') idleDismissed = true;
       publish();
     }
 
@@ -684,6 +745,10 @@ const WT_HOST = (() => {
 
     function setSettings(patch) {
       const next = normalizeSettings(patch);
+      if (patch && Object.prototype.hasOwnProperty.call(patch, 'idleAnim')) {
+        idleDismissed = false;
+        idleStartedAt = null;
+      }
       const current = readState();
       store.set({
         wait: current.wait,

@@ -66,11 +66,16 @@ Constraints that shape everything:
     renders the model name (from `host.state.model`) as its detail text, so the user sees
     "Working — DeepSeek V4.1 Flash 1214" in the chip instead of a generic "Working". The
     model name never overrides an explicit detail reason from a clarify/approval wait.
-- **Animation selectors** (two dropdowns in Settings):
+- **Animation selectors** (three dropdowns in Settings):
   - `workingAnim`: loading animation shown when the agent is busy/thinking (indeterminate
-    state). Options: `marching-ring` (default, current dashed dash effect), `spinner`
-    (Hermes-style 1.2s arc spinner), `orbit` (Hermes-style 2.2s dotted orbit ring),
-    `pulse-ring` (ring pulsing opacity), `bounce-dots` (three bouncing dots).
+    state), tinted by `workingColor` (token or `#rrggbb`). Options: `marching-ring`
+    (default), `spinner`, `orbit`, `pulse-ring`, `bounce-dots`, plus 15 indicators in three
+    families: 5×5 pixel-grid waves (`grid-sweep`, `grid-diagonal`, `grid-perimeter`,
+    `grid-shimmer`, `grid-checker`), glowing plasma orbs (`orb-flare`, `orb-bands`,
+    `orb-streaks`, `orb-halo`, `orb-radial`), and 3D particle spheres/orbitals
+    (`dots-sparse`, `dots-mesh`, `dots-spiral`, `dots-bands`, `dots-orbital`).
+  - `idleAnim`: optional animation shown when idle, offering `none` (default, off) plus
+    every option in `WORKING_ANIMS`, tinted by `idleColor`.
   - `waitingAnim`: animation style for the countdown ring track. Options: `fade-ring`
     (default, standard faint track), `pulse-track` (track pulses opacity while arc
     depletes), `orbit-track` (8-dot track slowly orbits behind the depletion arc).
@@ -81,9 +86,10 @@ Constraints that shape everything:
   and the 15s band preview follows the selected waiting animation.
 - **Separate send-ring customization**: `sendPreset` / `sendSlots` configure the ring
   around the send button independently of the waiting ring's `preset` / `slots`; the
-  host model carries both `color` and `sendColor`. Settings shows a live send-button
-  preview (`SendRingPreview`), its own preset row and four band-colour controls, and
-  collapses/greys that section when `sendRing` is false.
+  host model carries both `color` and `sendColor`. In Settings, the **Ring around send**
+  toggle and its customization section (live `SendRingPreview`, preset row, and four
+  band-colour controls) sit at the top of the page, and collapse/grey out when
+  `sendRing` is false.
 
 ## File ownership
 

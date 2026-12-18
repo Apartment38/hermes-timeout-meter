@@ -613,11 +613,49 @@ test('workingSvg/waitingSvg never interpolate hostile input', () => {
   }
 });
 
+test('video animations: all 15 grid, orb, and 3D particle options animate and respect overlay color', () => {
+  const videoAnims = [
+    'grid-sweep', 'grid-diagonal', 'grid-perimeter', 'grid-shimmer', 'grid-checker',
+    'orb-flare', 'orb-bands', 'orb-streaks', 'orb-halo', 'orb-radial',
+    'dots-sparse', 'dots-mesh', 'dots-spiral', 'dots-bands', 'dots-orbital'
+  ];
+  for (const anim of videoAnims) {
+    assert.ok(CORE.WORKING_ANIMS[anim], anim + ' registered in WORKING_ANIMS');
+    assert.ok(CORE.IDLE_ANIMS[anim], anim + ' registered in IDLE_ANIMS');
+    const a = CORE.workingSvg({ size: 28, anim, color: '#33aaff', phase: 0 });
+    const b = CORE.workingSvg({ size: 28, anim, color: '#33aaff', phase: 0.35 });
+    assert.ok(a.startsWith('<svg ') && a.endsWith('</svg>'), anim + ' returns valid SVG');
+    assert.ok(a.includes('#33aaff'), anim + ' applies custom hex overlay colour');
+    assert.notEqual(a, b, anim + ' advances with phase');
+    const hostile = CORE.workingSvg({ size: 28, anim, color: '"><script>alert(1)</script>', phase: 0.2 });
+    assert.equal(hostile.indexOf('<script'), -1, anim + ' neutralises hostile color');
+    assert.ok(hostile.includes('var(--ui-accent)'), anim + ' falls back to accent for hostile color');
+  }
+  assert.equal(CORE.DEFAULT_IDLE_ANIM, 'none');
+  assert.ok(CORE.IDLE_ANIMS.none, 'IDLE_ANIMS has none option');
+  for (const key of Object.keys(CORE.WORKING_ANIMS)) {
+    assert.ok(CORE.IDLE_ANIMS[key], 'IDLE_ANIMS mirrors WORKING_ANIMS key: ' + key);
+  }
+});
+
+test('chipText handles idle kind cleanly', () => {
+  const out = CORE.chipText({ kind: 'idle', startedAt: 1000, endsAt: null, reason: '' }, 5000);
+  assert.deepEqual(out, {
+    title: 'Idle',
+    detail: '',
+    time: '',
+    fraction: null,
+    tone: 'ok'
+  });
+});
+
 test('exported API surface', () => {
   assert.deepEqual(Object.keys(CORE).sort(), [
+    'DEFAULT_IDLE_ANIM',
     'DEFAULT_PRESET',
     'DEFAULT_WAITING_ANIM',
     'DEFAULT_WORKING_ANIM',
+    'IDLE_ANIMS',
     'MAX_TIMEOUT_SEC',
     'PRESETS',
     'TOKENS',

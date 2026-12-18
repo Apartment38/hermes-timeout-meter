@@ -282,10 +282,30 @@ const WT_CORE = (() => {
     'spinner': { label: 'Spinner' },
     'orbit': { label: 'Orbit' },
     'pulse-ring': { label: 'Pulse Ring' },
-    'bounce-dots': { label: 'Bounce Dots' }
+    'bounce-dots': { label: 'Bounce Dots' },
+    'grid-sweep': { label: 'Grid: Column Wave' },
+    'grid-diagonal': { label: 'Grid: Diagonal Wave' },
+    'grid-perimeter': { label: 'Grid: Perimeter Pulse' },
+    'grid-shimmer': { label: 'Grid: Soft Shimmer' },
+    'grid-checker': { label: 'Grid: Diagonal Checker' },
+    'orb-flare': { label: 'Orb: Solar Flare' },
+    'orb-bands': { label: 'Orb: Wave Bands' },
+    'orb-streaks': { label: 'Orb: Mist Streaks' },
+    'orb-halo': { label: 'Orb: Halo Ring' },
+    'orb-radial': { label: 'Orb: Radial Core' },
+    'dots-sparse': { label: 'Particles: Sparse Sphere' },
+    'dots-mesh': { label: 'Particles: Swirling Mesh' },
+    'dots-spiral': { label: 'Particles: Spiral Sphere' },
+    'dots-bands': { label: 'Particles: Wave Sphere' },
+    'dots-orbital': { label: 'Particles: Orbital Rings' }
   };
 
   const DEFAULT_WORKING_ANIM = 'marching-ring';
+
+  /** Idle animation identifiers: 'none' (off) plus every working animation. */
+  const IDLE_ANIMS = Object.assign({ none: { label: 'None (off)' } }, WORKING_ANIMS);
+
+  const DEFAULT_IDLE_ANIM = 'none';
 
   /** Waiting animation identifiers (determinate, for countdown ring track). */
   const WAITING_ANIMS = {
@@ -295,6 +315,332 @@ const WT_CORE = (() => {
   };
 
   const DEFAULT_WAITING_ANIM = 'fade-ring';
+
+  /** Helper: rotate a 3D point around X, then Y, then Z. */
+  function rot3D(x, y, z, ax, ay, az) {
+    let cx = Math.cos(ax), sx = Math.sin(ax);
+    let y1 = y * cx - z * sx;
+    let z1 = y * sx + z * cx;
+    let cy = Math.cos(ay), sy = Math.sin(ay);
+    let x2 = x * cy + z1 * sy;
+    let z2 = -x * sy + z1 * cy;
+    let cz = Math.cos(az), sz = Math.sin(az);
+    let x3 = x2 * cz - y1 * sz;
+    let y3 = x2 * sz + y1 * cz;
+    return { x: x3, y: y3, z: z2 };
+  }
+
+  /** Render a 5x5 rounded-square pixel-grid loading indicator. */
+  function renderGridAnim(out, anim, size, color, track, phase) {
+    const pad = size * 0.08;
+    const inner = size - 2 * pad;
+    const gap = inner * 0.06;
+    const cell = (inner - 4 * gap) / 5;
+    const rx = cell * 0.22;
+    const t = phase * 2 * Math.PI;
+    const mix = Math.sin(phase * Math.PI);
+    const wDiag = Math.pow(0.5 + 0.5 * Math.cos(t * 2), 1.5);
+    const wCheck = 1 - wDiag;
+    const cosA = Math.cos(t);
+    const sinA = Math.sin(t);
+
+    for (let r = 0; r < 5; r += 1) {
+      for (let c = 0; c < 5; c += 1) {
+        let val = 0.3;
+        if (anim === 'grid-sweep') {
+          const colWave = 0.5 + 0.5 * Math.cos((c / 5) * 2 * Math.PI - t);
+          val = Math.pow(colWave, 1.35) * (0.88 + 0.12 * (1 - Math.abs(r - 2) / 2));
+        } else if (anim === 'grid-diagonal') {
+          const nx = (c - 2) / 2;
+          const ny = (r - 2) / 2;
+          const proj = nx * cosA + ny * sinA;
+          val = Math.pow(0.5 + 0.5 * Math.cos(proj * 2.2 - t * 2), 1.4);
+        } else if (anim === 'grid-perimeter') {
+          const ring = Math.max(Math.abs(r - 2), Math.abs(c - 2)) / 2;
+          const radial = 0.5 + 0.5 * Math.cos((1 - ring) * Math.PI - t);
+          const swirl = 0.5 + 0.5 * Math.sin(Math.atan2(r - 2, c - 2) + t);
+          val = clamp01(radial * (1 - 0.35 * mix) + swirl * 0.45 * mix * (1 - ring * 0.5));
+        } else if (anim === 'grid-shimmer') {
+          const centerBias = 1 - Math.abs(c - 2) * 0.22;
+          const ripple = 0.5 + 0.5 * Math.cos((r - 2) * 0.85 - t) * Math.cos((c - 2) * 0.55 + t * 0.5);
+          val = clamp01(0.22 + 0.78 * centerBias * ripple);
+        } else {
+          // grid-checker
+          const diag = 1 - Math.min(1, Math.abs((r + c) - 4) / 2.2);
+          const isEven = (r + c) % 2 === 0;
+          const checkWave = Math.sin(t) >= 0 ? (isEven ? 1 : 0.15) : (isEven ? 0.15 : 1);
+          const drift = 0.65 + 0.35 * Math.sin(r * 1.1 - c * 0.9 + t);
+          val = clamp01(diag * wDiag + checkWave * drift * wCheck);
+        }
+
+        const x = pad + c * (cell + gap);
+        const y = pad + r * (cell + gap);
+        const xs = num(x);
+        const ys = num(y);
+        const cs = num(cell);
+        const rxs = num(rx);
+        const op = clamp01(0.14 + 0.86 * val);
+
+        out.push(
+          '<rect x="' + xs + '" y="' + ys + '" width="' + cs + '" height="' + cs +
+            '" rx="' + rxs + '" fill="' + track + '" opacity="0.22" stroke="none"/>',
+          '<rect x="' + xs + '" y="' + ys + '" width="' + cs + '" height="' + cs +
+            '" rx="' + rxs + '" fill="' + color + '" opacity="' + num(op) + '" stroke="none"/>'
+        );
+        if (val > 0.72) {
+          out.push(
+            '<rect x="' + xs + '" y="' + ys + '" width="' + cs + '" height="' + cs +
+              '" rx="' + rxs + '" fill="#ffffff" opacity="' + num((val - 0.72) * 0.7) + '" stroke="none"/>'
+          );
+        }
+      }
+    }
+  }
+
+  /** Render one of the 5 glowing plasma / mist orb indicators. */
+  function renderOrbAnim(out, anim, size, color, phase) {
+    const c = size / 2;
+    const orbR = size * 0.39;
+    const t = phase * 2 * Math.PI;
+    const deg = phase * 360;
+    const uid = anim + '-' + Math.round(size);
+    const clipId = 'wt-c-' + uid;
+    const blurSoftId = 'wt-b-' + uid;
+    const blurFineId = 'wt-bs-' + uid;
+    const blurSoft = Math.max(0.8, size * 0.085);
+    const blurFine = Math.max(0.45, size * 0.042);
+    const cx = num(c);
+
+    out.push(
+      '<defs>' +
+        '<clipPath id="' + clipId + '"><circle cx="' + cx + '" cy="' + cx + '" r="' + num(orbR) + '"/></clipPath>' +
+        '<filter id="' + blurSoftId + '" x="-45%" y="-45%" width="190%" height="190%"><feGaussianBlur stdDeviation="' + num(blurSoft) + '"/></filter>' +
+        '<filter id="' + blurFineId + '" x="-45%" y="-45%" width="190%" height="190%"><feGaussianBlur stdDeviation="' + num(blurFine) + '"/></filter>' +
+      '</defs>'
+    );
+
+    // Soft outer halo tinted by the chosen overlay color
+    out.push(
+      '<circle cx="' + cx + '" cy="' + cx + '" r="' + num(orbR * 1.06) + '" fill="' + color +
+        '" opacity="0.48" filter="url(#' + blurSoftId + ')" stroke="none"/>'
+    );
+
+    // Clipped luminous orb interior
+    out.push('<g clip-path="url(#' + clipId + ')">');
+    out.push(
+      '<circle cx="' + cx + '" cy="' + cx + '" r="' + num(orbR) + '" fill="' + color + '" opacity="0.78" stroke="none"/>'
+    );
+
+    if (anim === 'orb-flare') {
+      // Bright luminous core + swirling wispy flares along the outer rim
+      out.push(
+        '<circle cx="' + cx + '" cy="' + cx + '" r="' + num(orbR * 0.68) + '" fill="#ffffff" opacity="0.46" filter="url(#' + blurSoftId + ')" stroke="none"/>'
+      );
+      for (let i = 0; i < 3; i += 1) {
+        const a = t + (i * 2 * Math.PI) / 3;
+        const fx = c + Math.cos(a) * orbR * 0.56;
+        const fy = c + Math.sin(a) * orbR * 0.56;
+        const rot = (a * 180) / Math.PI + 90;
+        const op = 0.42 + 0.32 * (0.5 + 0.5 * Math.sin(t + i * 2.1));
+        out.push(
+          '<ellipse cx="' + num(fx) + '" cy="' + num(fy) + '" rx="' + num(orbR * 0.52) + '" ry="' + num(orbR * 0.2) +
+            '" fill="#ffffff" opacity="' + num(op) + '" transform="rotate(' + num(rot) + ' ' + num(fx) + ' ' + num(fy) +
+            ')" filter="url(#' + blurFineId + ')" stroke="none"/>'
+        );
+      }
+    } else if (anim === 'orb-bands') {
+      // Soft wavy horizontal/tilted bands pulsing across the orb's face
+      const tilt = -12 + 8 * Math.sin(t);
+      out.push('<g transform="rotate(' + num(tilt) + ' ' + cx + ' ' + cx + ')">');
+      for (let i = 0; i < 3; i += 1) {
+        const offset = ((i - 1) * 0.48 + 0.26 * Math.sin(t + i * 1.9)) * orbR;
+        const bandY = c + offset;
+        const op = 0.36 + 0.36 * (0.5 + 0.5 * Math.cos(t * 2 + i * 2.1));
+        out.push(
+          '<ellipse cx="' + cx + '" cy="' + num(bandY) + '" rx="' + num(orbR * 1.15) + '" ry="' + num(orbR * 0.22) +
+            '" fill="#ffffff" opacity="' + num(op) + '" filter="url(#' + blurFineId + ')" stroke="none"/>'
+        );
+      }
+      out.push('</g>');
+    } else if (anim === 'orb-streaks') {
+      // Pale glowing sphere with shifting internal light streaks that fade & reform
+      out.push(
+        '<circle cx="' + cx + '" cy="' + cx + '" r="' + num(orbR * 0.85) + '" fill="#ffffff" opacity="0.28" filter="url(#' + blurSoftId + ')" stroke="none"/>'
+      );
+      for (let i = 0; i < 3; i += 1) {
+        const a = t + i * 2.094;
+        const sx = c + Math.cos(a) * orbR * 0.22;
+        const sy = c + Math.sin(a) * orbR * 0.22;
+        const rot = deg + i * 60;
+        const op = 0.2 + 0.55 * Math.pow(0.5 + 0.5 * Math.sin(t + i * 2.094), 1.4);
+        out.push(
+          '<ellipse cx="' + num(sx) + '" cy="' + num(sy) + '" rx="' + num(orbR * 0.88) + '" ry="' + num(orbR * 0.16) +
+            '" fill="#ffffff" opacity="' + num(op) + '" transform="rotate(' + num(rot) + ' ' + num(sx) + ' ' + num(sy) +
+            ')" filter="url(#' + blurFineId + ')" stroke="none"/>'
+        );
+      }
+    } else if (anim === 'orb-halo') {
+      // Smooth bright orb with luminous outer ring and gentle misty center streaks
+      const ringOp = 0.55 + 0.25 * (0.5 + 0.5 * Math.cos(t));
+      out.push(
+        '<circle cx="' + cx + '" cy="' + cx + '" r="' + num(orbR * 0.8) + '" fill="none" stroke="#ffffff" stroke-width="' +
+          num(Math.max(1, orbR * 0.24)) + '" opacity="' + num(ringOp) + '" filter="url(#' + blurFineId + ')"/>'
+      );
+      for (let i = 0; i < 2; i += 1) {
+        const dx = Math.cos(t + i * Math.PI) * orbR * 0.2;
+        const dy = Math.sin(t + i * Math.PI) * orbR * 0.16;
+        out.push(
+          '<ellipse cx="' + num(c + dx) + '" cy="' + num(c + dy) + '" rx="' + num(orbR * 0.65) + '" ry="' + num(orbR * 0.24) +
+            '" fill="#ffffff" opacity="0.34" transform="rotate(' + num(deg * 0.5 + i * 90) + ' ' + cx + ' ' + cx +
+            ')" filter="url(#' + blurSoftId + ')" stroke="none"/>'
+        );
+      }
+    } else {
+      // orb-radial: intense bright core + swirling radial mist highlights around perimeter
+      out.push(
+        '<circle cx="' + cx + '" cy="' + cx + '" r="' + num(orbR * 0.52) + '" fill="#ffffff" opacity="0.78" filter="url(#' + blurSoftId + ')" stroke="none"/>'
+      );
+      for (let i = 0; i < 5; i += 1) {
+        const a = t + (i * 2 * Math.PI) / 5;
+        const rx2 = c + Math.cos(a) * orbR * 0.48;
+        const ry2 = c + Math.sin(a) * orbR * 0.48;
+        const rot = (a * 180) / Math.PI;
+        const op = 0.26 + 0.38 * (0.5 + 0.5 * Math.sin(t * 2 + i * 1.256));
+        out.push(
+          '<ellipse cx="' + num(rx2) + '" cy="' + num(ry2) + '" rx="' + num(orbR * 0.44) + '" ry="' + num(orbR * 0.15) +
+            '" fill="#ffffff" opacity="' + num(op) + '" transform="rotate(' + num(rot) + ' ' + num(rx2) + ' ' + num(ry2) +
+            ')" filter="url(#' + blurFineId + ')" stroke="none"/>'
+        );
+      }
+    }
+
+    out.push('</g>');
+    // Crisp subtle rim highlight
+    out.push(
+      '<circle cx="' + cx + '" cy="' + cx + '" r="' + num(orbR) + '" fill="none" stroke="#ffffff" stroke-width="' +
+        num(Math.max(0.5, size * 0.025)) + '" opacity="0.28"/>'
+    );
+  }
+
+  /** Render one of the 5 3D particle sphere / orbital ring indicators. */
+  function renderDotsAnim(out, anim, size, color, phase) {
+    const c = size / 2;
+    const R = size * 0.42;
+    const t = phase * 2 * Math.PI;
+    const pts = [];
+    let dotScale = 0.025;
+    let minOp = 0.2;
+    let maxOp = 0.95;
+
+    if (anim === 'dots-sparse') {
+      // Sparse, subtle dotted spherical cluster gently rotating in 3D
+      dotScale = 0.022;
+      minOp = 0.12;
+      maxOp = 0.58;
+      const n = 36;
+      const golden = Math.PI * (3 - Math.sqrt(5));
+      const ax = 0.35 * Math.sin(t);
+      for (let i = 0; i < n; i += 1) {
+        const y0 = 1 - (i / (n - 1)) * 2;
+        const rad = Math.sqrt(Math.max(0, 1 - y0 * y0));
+        const theta = golden * i;
+        const breathe = 0.9 + 0.1 * Math.sin(t + i * 0.7);
+        const p = rot3D(Math.cos(theta) * rad * breathe, y0 * breathe, Math.sin(theta) * rad * breathe, ax, t, 0);
+        pts.push(p);
+      }
+    } else if (anim === 'dots-mesh') {
+      // Medium-density swirling mesh-like arcs rotating & morphing in 3D
+      dotScale = 0.025;
+      minOp = 0.2;
+      maxOp = 0.92;
+      const arcs = 4;
+      const perArc = 14;
+      const ax = 0.42 + 0.24 * Math.cos(t);
+      for (let a = 0; a < arcs; a += 1) {
+        const baseLon = (a * Math.PI) / arcs;
+        for (let i = 0; i < perArc; i += 1) {
+          const u = (i / perArc) * 2 * Math.PI;
+          const wave = 0.26 * Math.sin(u * 2 + t + a * 1.5);
+          const lat = Math.sin(u) * 0.85 + wave * 0.35;
+          const lon = baseLon + u + wave;
+          const cl = Math.cos(lat);
+          const p = rot3D(cl * Math.cos(lon), Math.sin(lat), cl * Math.sin(lon), ax, t, 0.2 * Math.sin(t));
+          pts.push(p);
+        }
+      }
+    } else if (anim === 'dots-spiral') {
+      // Dense 3D sphere of bright dots along curved spiral/meridian lines
+      dotScale = 0.025;
+      minOp = 0.18;
+      maxOp = 0.96;
+      const arms = 6;
+      const perArm = 12;
+      for (let a = 0; a < arms; a += 1) {
+        const armAngle = (a * 2 * Math.PI) / arms;
+        for (let i = 0; i < perArm; i += 1) {
+          const v = (i + 0.5) / perArm;
+          const phi = (v - 0.5) * Math.PI * 0.92;
+          const theta = armAngle + phi * 1.45;
+          const cp = Math.cos(phi);
+          const p = rot3D(cp * Math.cos(theta), Math.sin(phi), cp * Math.sin(theta), 0.45, t, 0.18);
+          pts.push(p);
+        }
+      }
+    } else if (anim === 'dots-bands') {
+      // Vivid 3D sphere of bright dots grouped in undulating, swirling wave bands
+      dotScale = 0.028;
+      minOp = 0.26;
+      maxOp = 1.0;
+      const bands = 4;
+      const perBand = 16;
+      const ax = 0.28 * Math.sin(t);
+      for (let b = 0; b < bands; b += 1) {
+        const baseLat = ((b + 0.5) / bands - 0.5) * Math.PI * 0.78;
+        for (let i = 0; i < perBand; i += 1) {
+          const lon = (i / perBand) * 2 * Math.PI + b * 0.35;
+          const lat = clamp(baseLat + 0.28 * Math.sin(lon * 2 + t), -1.45, 1.45);
+          const cl = Math.cos(lat);
+          const p = rot3D(cl * Math.cos(lon), Math.sin(lat), cl * Math.sin(lon), ax, t, 0);
+          pts.push(p);
+        }
+      }
+    } else {
+      // dots-orbital: 3 intersecting 3D circular/elliptical dotted rings tumbling like a gyroscope
+      dotScale = 0.021;
+      minOp = 0.22;
+      maxOp = 0.95;
+      const rings = 3;
+      const perRing = 28;
+      const configs = [
+        { ax: 0.95 + t, ay: t, az: 0.2 },
+        { ax: -0.75 + t, ay: t + 2.094, az: 1.05 },
+        { ax: 0.35 - t, ay: t + 4.188, az: -0.95 }
+      ];
+      for (let r = 0; r < rings; r += 1) {
+        const cfg = configs[r];
+        for (let i = 0; i < perRing; i += 1) {
+          const a = (i / perRing) * 2 * Math.PI;
+          const p = rot3D(Math.cos(a), Math.sin(a), 0, cfg.ax, cfg.ay, cfg.az);
+          pts.push(p);
+        }
+      }
+    }
+
+    pts.sort(function (a, b) { return a.z - b.z; });
+    for (let i = 0; i < pts.length; i += 1) {
+      const p = pts[i];
+      const depth = (p.z + 1) * 0.5;
+      const persp = 0.82 + 0.18 * p.z;
+      const px = c + p.x * R * persp;
+      const py = c + p.y * R * persp;
+      const dr = Math.max(0.45, size * dotScale * (0.55 + 0.55 * depth));
+      const op = clamp01(minOp + (maxOp - minOp) * depth);
+      out.push(
+        '<circle cx="' + num(px) + '" cy="' + num(py) + '" r="' + num(dr) +
+          '" fill="' + color + '" opacity="' + num(op) + '" stroke="none"/>'
+      );
+    }
+  }
 
   /**
    * workingSvg({ size, stroke, anim, color, trackColor, phase })
@@ -423,6 +769,12 @@ const WT_CORE = (() => {
             ' stroke="none"/>'
         );
       });
+    } else if (anim.indexOf('grid-') === 0) {
+      renderGridAnim(out, anim, size, color, track, phase);
+    } else if (anim.indexOf('orb-') === 0) {
+      renderOrbAnim(out, anim, size, color, phase);
+    } else if (anim.indexOf('dots-') === 0) {
+      renderDotsAnim(out, anim, size, color, phase);
     }
 
     out.push('</svg>');
@@ -538,7 +890,8 @@ const WT_CORE = (() => {
     approval: 'Approval needed',
     generic: 'Waiting on you',
     gate: 'Waiting on you',
-    busy: 'Working'
+    busy: 'Working',
+    idle: 'Idle'
   };
 
   /** { title, detail, time, fraction|null, tone } — all display decisions for the chip. */
@@ -554,7 +907,9 @@ const WT_CORE = (() => {
       : null;
 
     let time;
-    if (endsAt !== null) {
+    if (kind === 'idle') {
+      time = '';
+    } else if (endsAt !== null) {
       time = formatClock(Math.max(0, endsAt - now));
     } else {
       time = 'waiting ' + formatClock(startedAt === null ? 0 : Math.max(0, now - startedAt));
@@ -590,8 +945,10 @@ const WT_CORE = (() => {
     chipText,
     resolveColor,
     WORKING_ANIMS,
+    IDLE_ANIMS,
     WAITING_ANIMS,
     DEFAULT_WORKING_ANIM,
+    DEFAULT_IDLE_ANIM,
     DEFAULT_WAITING_ANIM,
     workingSvg,
     waitingSvg
@@ -618,6 +975,7 @@ const WT_UI = (function () {
 
   /** Band labels, index === slot index === CORE.bandIndex(fraction). */
   var MARCH_MS = 1500;
+  var VIDEO_ANIM_MS = 3200;
   var BAND_LABELS = ['100-75%', '75-50%', '50-25%', '25-0%'];
 
   /** Fallback swatch for `<input type="color">` when a slot holds a token. This is a
@@ -694,6 +1052,13 @@ const WT_UI = (function () {
       return 'var(--ui-accent)';
     }
 
+    function safeColorValue(value) {
+      var v = str(value).trim().toLowerCase();
+      if (tokens().indexOf(v) !== -1) return v;
+      if (HEX_RE.test(v)) return v;
+      return 'accent';
+    }
+
     /**
      * Allowlisted slot values (token name or #rrggbb) for handing to a child
      * component: raw settings strings never ride along in element props.
@@ -701,10 +1066,7 @@ const WT_UI = (function () {
     function safeSlotValues(values) {
       var list = Array.isArray(values) ? values : [];
       return [0, 1, 2, 3].map(function (i) {
-        var v = str(list[i]);
-        if (tokens().indexOf(v) !== -1) return v;
-        if (HEX_RE.test(v)) return v.toLowerCase();
-        return 'accent';
+        return safeColorValue(list[i]);
       });
     }
 
@@ -815,12 +1177,14 @@ const WT_UI = (function () {
         var indeterminate = fraction === null || fraction === undefined;
         // When an animation is specified, dispatch to the matching SVG generator.
         if (indeterminate && typeof anim === 'string' && anim !== 'marching-ring' && typeof CORE.workingSvg === 'function') {
+          var isVideoAnim = anim.indexOf('grid-') === 0 || anim.indexOf('orb-') === 0 || anim.indexOf('dots-') === 0;
+          var cycleMs = isVideoAnim ? VIDEO_ANIM_MS : MARCH_MS;
           var out = CORE.workingSvg({
             size: size,
             stroke: stroke,
             anim: anim,
             color: color,
-            phase: (Date.now() % MARCH_MS) / MARCH_MS
+            phase: (Date.now() % cycleMs) / cycleMs
           });
           return safeSvg(out);
         }
@@ -1171,17 +1535,122 @@ const WT_UI = (function () {
       var animSection = null;
       var coreAnims = typeof CORE !== 'undefined' ? CORE : {};
       var workingOpts = coreAnims.WORKING_ANIMS;
+      var idleOpts = coreAnims.IDLE_ANIMS || (workingOpts && typeof workingOpts === 'object'
+        ? Object.assign({ none: { label: 'None (off)' } }, workingOpts)
+        : null);
       var waitingOpts = coreAnims.WAITING_ANIMS;
       var defaultWorking = coreAnims.DEFAULT_WORKING_ANIM || 'marching-ring';
+      var defaultIdle = coreAnims.DEFAULT_IDLE_ANIM || 'none';
       var defaultWaiting = coreAnims.DEFAULT_WAITING_ANIM || 'fade-ring';
+      var safeWorkingColor = safeColorValue(settings.workingColor);
+      var safeIdleColor = safeColorValue(settings.idleColor);
       var hasAnims = workingOpts && typeof workingOpts === 'object' && Object.keys(workingOpts).length > 0;
       if (hasAnims) {
-        function animSelect(key, label, options, currentVal, fallback, kind) {
+        function colorOverlayRow(field, label, currentVal, tokenAttr, hexAttr, dimmed) {
+          var value = safeColorValue(currentVal);
+          var isHex = HEX_RE.test(value);
+          var isToken = tokens().indexOf(value) !== -1;
+          var options = tokens().map(function (t) {
+            return jsx('option', { key: 'o-' + t, value: t, children: t });
+          });
+          if (isHex || !isToken) {
+            options = [jsx('option', { key: 'o-custom', value: '', children: 'custom' })].concat(options);
+          }
+          var selProps = {
+            key: 'select',
+            'aria-label': label + ' colour token',
+            value: isToken ? value : '',
+            onChange: function (ev) {
+              var next = ev && ev.target ? ev.target.value : '';
+              var p = {};
+              p[field] = next || PLACEHOLDER_HEX;
+              patch(p);
+            },
+            style: {
+              flex: '1 1 auto',
+              minWidth: 0,
+              font: 'inherit',
+              fontSize: '12px',
+              padding: '3px 4px',
+              borderRadius: '6px',
+              border: '1px solid var(--ui-stroke-secondary)',
+              background: 'var(--ui-bg-elevated)',
+              color: 'var(--ui-text-primary)'
+            },
+            children: options
+          };
+          selProps[tokenAttr] = true;
+          var hexProps = {
+            key: 'hex',
+            type: 'color',
+            'aria-label': label + ' custom hex colour',
+            value: isHex ? value.toLowerCase() : PLACEHOLDER_HEX,
+            onChange: function (ev) {
+              var next = ev && ev.target ? ev.target.value : '';
+              var p = {};
+              p[field] = HEX_RE.test(str(next)) ? str(next).toLowerCase() : PLACEHOLDER_HEX;
+              patch(p);
+            },
+            style: {
+              flex: '0 0 auto',
+              width: '26px',
+              height: '22px',
+              padding: 0,
+              border: '1px solid var(--ui-stroke-secondary)',
+              borderRadius: '6px',
+              background: 'transparent',
+              cursor: 'pointer'
+            }
+          };
+          hexProps[hexAttr] = true;
+          return jsx('div', {
+            key: field,
+            'data-wt-anim-color': field,
+            style: {
+              display: 'flex',
+              alignItems: 'center',
+              gap: '8px',
+              paddingLeft: '12px',
+              minWidth: 0,
+              opacity: dimmed ? 0.45 : 1
+            },
+            children: [
+              jsx('span', {
+                key: 'l',
+                style: { fontSize: '11px', color: 'var(--ui-text-tertiary)', whiteSpace: 'nowrap' },
+                children: 'Colour overlay'
+              }),
+              jsx('span', {
+                key: 'swatch',
+                'aria-hidden': true,
+                style: {
+                  flex: '0 0 auto',
+                  width: '12px',
+                  height: '12px',
+                  borderRadius: '999px',
+                  border: '1px solid var(--ui-stroke-secondary)',
+                  background: resolve(value)
+                }
+              }),
+              jsx('select', selProps),
+              jsx('input', hexProps)
+            ]
+          });
+        }
+
+        function animSelect(key, label, options, currentVal, fallback, kind, overlayColor) {
           var cur = animName(options, currentVal, fallback);
           var optEls = Object.keys(options).map(function (k) {
             var lbl = (options[k] && options[k].label) || k;
             return jsx('option', { key: k, value: k, children: lbl });
           });
+          var previewProps = {
+            key: 'preview',
+            kind: kind,
+            anim: cur,
+            slots: safeSlots
+          };
+          if (overlayColor) previewProps.color = overlayColor;
           return jsx('div', {
             key: key,
             'data-wt-anim-selector': key,
@@ -1189,7 +1658,7 @@ const WT_UI = (function () {
             children: [
               jsx('span', {
                 key: 'l',
-                style: { fontSize: '12px', color: 'var(--ui-text-secondary)', whiteSpace: 'nowrap' },
+                style: { fontSize: '12px', color: 'var(--ui-text-secondary)', whiteSpace: 'nowrap', minWidth: '52px' },
                 children: label
               }),
               jsx('select', {
@@ -1216,15 +1685,11 @@ const WT_UI = (function () {
                 },
                 children: optEls
               }),
-              jsx(AnimPreview, {
-                key: 'preview',
-                kind: kind,
-                anim: cur,
-                slots: safeSlots
-              })
+              jsx(AnimPreview, previewProps)
             ]
           });
         }
+        var currentIdleAnim = animName(idleOpts, settings.idleAnim, defaultIdle);
         animSection = jsx('div', {
           key: 'anims',
           style: { display: 'flex', flexDirection: 'column', gap: '8px' },
@@ -1234,7 +1699,10 @@ const WT_UI = (function () {
               style: { fontSize: '11px', color: 'var(--ui-text-tertiary)' },
               children: 'Animations'
             }),
-            animSelect('workingAnim', 'Working', workingOpts, settings.workingAnim, defaultWorking, 'working'),
+            animSelect('workingAnim', 'Working', workingOpts, settings.workingAnim, defaultWorking, 'working', safeWorkingColor),
+            colorOverlayRow('workingColor', 'Working animation', safeWorkingColor, 'data-wt-working-color-token', 'data-wt-working-color-hex', false),
+            animSelect('idleAnim', 'Idle', idleOpts, settings.idleAnim, defaultIdle, 'idle', safeIdleColor),
+            colorOverlayRow('idleColor', 'Idle animation', safeIdleColor, 'data-wt-idle-color-token', 'data-wt-idle-color-hex', currentIdleAnim === 'none'),
             animSelect('waitingAnim', 'Waiting', waitingOpts, settings.waitingAnim, defaultWaiting, 'waiting')
           ]
         });
@@ -1381,6 +1849,8 @@ const WT_UI = (function () {
             key: 'switches',
             style: { display: 'flex', flexDirection: 'column', gap: '10px' },
             children: [
+              switchRow('sendRing', 'Ring around send', 'Ring drawn on the send button'),
+              sendRingSection,
               switchRow('chatChip', 'Chat chip', 'Chip above the composer'),
               jsx('button', {
                 key: 'test',
@@ -1390,8 +1860,6 @@ const WT_UI = (function () {
                 style: buttonStyle(false),
                 children: 'Test 15s wait'
               }),
-              switchRow('sendRing', 'Ring around send', 'Ring drawn on the send button'),
-              sendRingSection,
               switchRow('hideWaitingMessage', 'Hide waiting notice', 'Hide "Waiting for <model>" from the chat transcript'),
               switchRow('showModelInChip', 'Show model in chip', 'Show model name in the chip when working'),
               jsx('div', {
@@ -1589,20 +2057,29 @@ const WT_UI = (function () {
       var showModel = model.showModelInChip && model.hostModelName;
       var effectiveDetail = showModel && !info.detail ? String(model.hostModelName) : info.detail;
       // Pass the animation preset to ringMarkup so custom loading animations
-      // (spinner, orbit, pulse-ring, etc.) can replace the default ring SVG.
-      // workingAnim applies when indeterminate (busy/thinking); waitingAnim
-      // when determinate (countdown with a deadline).
-      var chipAnim = info.fraction === null
-        ? (model.workingAnim || 'marching-ring')
-        : (model.waitingAnim || 'fade-ring');
+      // (spinner, orbit, pulse-ring, video indicators, etc.) can replace the
+      // default ring SVG. idleAnim applies when idle; workingAnim when
+      // indeterminate (busy/thinking); waitingAnim when determinate (countdown).
+      var isIdle = model.kind === 'idle';
+      var chipAnim = isIdle
+        ? (model.idleAnim || 'none')
+        : info.fraction === null
+          ? (model.workingAnim || 'marching-ring')
+          : (model.waitingAnim || 'fade-ring');
+      if (isIdle && chipAnim === 'none') return null;
+      var chipColor = isIdle
+        ? (model.idleColor || modelColor(model, 1))
+        : info.fraction === null
+          ? (model.workingColor || modelColor(model, 1))
+          : modelColor(model, info.fraction);
       var svg = ringMarkup(
         18,
         2,
         info.fraction,
-        modelColor(model, info.fraction === null ? 1 : info.fraction),
+        chipColor,
         info.fraction === null,
         chipAnim,
-        info.fraction !== null
+        !isIdle && info.fraction !== null
       );
 
       var children = [
@@ -1797,17 +2274,20 @@ const WT_UI = (function () {
      * new option repaints the preview without recreating the interval.
      */
     function AnimPreview(props) {
-      var kind = str(props && props.kind) === 'waiting' ? 'waiting' : 'working';
+      var rawKind = str(props && props.kind);
+      var kind = rawKind === 'waiting' ? 'waiting' : rawKind === 'idle' ? 'idle' : 'working';
       var anim = str(props && props.anim);
       var slots = safeSlotValues(props && props.slots);
+      var explicitColor = props && props.color ? safeColorValue(props.color) : '';
       var ref = useRef(null);
       var liveRef = useRef(null);
-      liveRef.current = { kind: kind, anim: anim, slots: slots };
+      liveRef.current = { kind: kind, anim: anim, slots: slots, color: explicitColor };
 
       function frame(live) {
         var l = live || {};
         var useSlots = l.slots || slots;
         var useAnim = l.anim || anim;
+        if (l.kind === 'idle' && useAnim === 'none') return '';
         if (l.kind === 'waiting') {
           var frac = 1 - ((Date.now() % ANIM_PREVIEW_MS) / ANIM_PREVIEW_MS);
           return ringMarkup(
@@ -1824,7 +2304,7 @@ const WT_UI = (function () {
           ANIM_PREVIEW_SIZE,
           ANIM_PREVIEW_STROKE,
           null,
-          rawColorFor(useSlots, 1),
+          l.color || rawColorFor(useSlots, 1),
           true,
           useAnim,
           false
@@ -1834,20 +2314,20 @@ const WT_UI = (function () {
       useEffect(function () {
         if (typeof document === 'undefined') return undefined;
         var alive = true;
-        var lastSvg = '';
+        var lastSvg = null;
         function tick() {
           if (!alive) return;
           var el = ref.current;
           if (!el) return;
           var svg = frame(liveRef.current);
-          if (svg && svg !== lastSvg) { el.innerHTML = svg; lastSvg = svg; }
+          if (svg !== lastSvg) { el.innerHTML = svg; lastSvg = svg; }
         }
         tick();
         var timer = setInterval(tick, 100);
         return function () { alive = false; clearInterval(timer); };
       }, []);
 
-      var label = kind === 'waiting' ? 'Waiting' : 'Working';
+      var label = kind === 'waiting' ? 'Waiting' : kind === 'idle' ? 'Idle' : 'Working';
       return jsx('span', {
         ref: ref,
         'data-wt-anim-preview': kind,
@@ -1977,14 +2457,23 @@ const WT_UI = (function () {
 
       // Kept current on every render so the rAF loop never needs to re-subscribe.
       var fraction = model && isNum(model.fraction) ? clamp01(model.fraction) : null;
-      var sendAnim = fraction === null
-        ? ((model && model.workingAnim) || 'marching-ring')
-        : ((model && model.waitingAnim) || 'fade-ring');
+      var isIdle = !!(model && model.kind === 'idle');
+      var sendAnim = isIdle
+        ? ((model && model.idleAnim) || 'none')
+        : fraction === null
+          ? ((model && model.workingAnim) || 'marching-ring')
+          : ((model && model.waitingAnim) || 'fade-ring');
+      var sendCol = isIdle
+        ? ((model && model.idleColor) || sendColorFor(model, 1))
+        : fraction === null
+          ? ((model && model.workingColor) || sendColorFor(model, 1))
+          : sendColorFor(model, fraction);
       liveRef.current = {
         fraction: fraction,
-        color: sendColorFor(model, fraction === null ? 1 : fraction),
+        color: sendCol,
         animate: true,
-        anim: sendAnim
+        anim: sendAnim,
+        isIdle: isIdle
       };
 
       var active = !!model && typeof document !== 'undefined';
@@ -2029,9 +2518,10 @@ const WT_UI = (function () {
           var rect = btn.getBoundingClientRect ? btn.getBoundingClientRect() : null;
           var arect = a && a.getBoundingClientRect ? a.getBoundingClientRect() : null;
           if (!rect || !arect || (!rect.width && !rect.height)) { hide(); return; }
-          var live = liveRef.current || { fraction: null, color: 'var(--ui-accent)', animate: true, anim: 'marching-ring' };
+          var live = liveRef.current || { fraction: null, color: 'var(--ui-accent)', animate: true, anim: 'marching-ring', isIdle: false };
+          if (live.isIdle && live.anim === 'none') { hide(); return; }
           var size = Math.max(8, Math.round(rect.height) + 6);
-          var svg = ringMarkup(size, 3, live.fraction, live.color, true, live.anim, live.fraction !== null);
+          var svg = ringMarkup(size, 3, live.fraction, live.color, true, live.anim, !live.isIdle && live.fraction !== null);
           if (!svg) { hide(); return; }
           // Safe: `svg` comes from CORE.ringSvg, which validates colour/geometry via
           // resolveColor, and safeSvg() additionally refuses <script>/on*/javascript:.
@@ -2220,8 +2710,12 @@ const WT_HOST = (() => {
     hideWaitingMessage: false,
     // Show the model name in the chip when the agent is busy working.
     showModelInChip: true,
-    // Animation preset for the working (busy/thinking) state.
+    // Animation preset + overlay colour for the working (busy/thinking) state.
     workingAnim: 'marching-ring',
+    workingColor: 'accent',
+    // Animation preset + overlay colour when idle ('none' disables idle display).
+    idleAnim: 'none',
+    idleColor: 'accent',
     // Animation preset for the waiting (countdown) state.
     waitingAnim: 'fade-ring',
   };
@@ -2262,8 +2756,31 @@ const WT_HOST = (() => {
     };
   }
 
-  function cloneSettings(input) {
+  const HEX_RE = /^#[0-9a-f]{6}$/i;
+  const TOKEN_SET = { accent: true, green: true, yellow: true, red: true };
+
+  function cleanColor(value, fallback) {
+    if (typeof value === 'string') {
+      const v = value.trim().toLowerCase();
+      if (TOKEN_SET[v]) return v;
+      if (HEX_RE.test(v)) return v;
+    }
+    return fallback || 'accent';
+  }
+
+  function cloneSettings(input, core) {
     const base = input && typeof input === 'object' ? input : {};
+    const workingTable = core && core.WORKING_ANIMS ? core.WORKING_ANIMS : null;
+    const idleTable = core && core.IDLE_ANIMS ? core.IDLE_ANIMS : null;
+    const waitingTable = core && core.WAITING_ANIMS ? core.WAITING_ANIMS : null;
+    const validWorking = typeof base.workingAnim === 'string' && base.workingAnim &&
+      (!workingTable || Object.prototype.hasOwnProperty.call(workingTable, base.workingAnim));
+    const validIdle = typeof base.idleAnim === 'string' && base.idleAnim &&
+      (base.idleAnim === 'none' ||
+        (idleTable ? Object.prototype.hasOwnProperty.call(idleTable, base.idleAnim)
+          : !workingTable || Object.prototype.hasOwnProperty.call(workingTable, base.idleAnim)));
+    const validWaiting = typeof base.waitingAnim === 'string' && base.waitingAnim &&
+      (!waitingTable || Object.prototype.hasOwnProperty.call(waitingTable, base.waitingAnim));
     return {
       enabled: base.enabled !== false,
       chatChip: base.chatChip !== false,
@@ -2287,12 +2804,11 @@ const WT_HOST = (() => {
         : DEFAULT_SETTINGS.timeoutSec,
       hideWaitingMessage: base.hideWaitingMessage === true,
       showModelInChip: base.showModelInChip !== false,
-      workingAnim: typeof base.workingAnim === 'string' && typeof core !== 'undefined' && core && core.WORKING_ANIMS && core.WORKING_ANIMS[base.workingAnim]
-        ? base.workingAnim
-        : DEFAULT_SETTINGS.workingAnim,
-      waitingAnim: typeof base.waitingAnim === 'string' && typeof core !== 'undefined' && core && core.WAITING_ANIMS && core.WAITING_ANIMS[base.waitingAnim]
-        ? base.waitingAnim
-        : DEFAULT_SETTINGS.waitingAnim,
+      workingAnim: validWorking ? base.workingAnim : DEFAULT_SETTINGS.workingAnim,
+      workingColor: cleanColor(base.workingColor, DEFAULT_SETTINGS.workingColor),
+      idleAnim: validIdle ? base.idleAnim : DEFAULT_SETTINGS.idleAnim,
+      idleColor: cleanColor(base.idleColor, DEFAULT_SETTINGS.idleColor),
+      waitingAnim: validWaiting ? base.waitingAnim : DEFAULT_SETTINGS.waitingAnim,
     };
   }
 
@@ -2333,6 +2849,8 @@ const WT_HOST = (() => {
     let poller = null;
     let generic = null;
     let preview = null;
+    let idleDismissed = false;
+    let idleStartedAt = null;
     const waits = new Map();
     const eventOffs = [];
     const mounts = new Map();
@@ -2342,12 +2860,12 @@ const WT_HOST = (() => {
       try {
         if (ctx && ctx.storage && isFn(ctx.storage.get)) {
           const raw = ctx.storage.get('settings', DEFAULT_SETTINGS);
-          if (raw && typeof raw === 'object') return cloneSettings(raw);
+          if (raw && typeof raw === 'object') return cloneSettings(raw, core);
         }
       } catch (err) {
         /* fall through to defaults */
       }
-      return cloneSettings(DEFAULT_SETTINGS);
+      return cloneSettings(DEFAULT_SETTINGS, core);
     }
 
     const store = atom({
@@ -2403,9 +2921,9 @@ const WT_HOST = (() => {
     }
 
     function normalizeSettings(patch) {
-      const prev = readState().settings || cloneSettings(DEFAULT_SETTINGS);
+      const prev = readState().settings || cloneSettings(DEFAULT_SETTINGS, core);
       const merged = Object.assign({}, prev, patch || {});
-      const next = cloneSettings(merged);
+      const next = cloneSettings(merged, core);
       if (patch && patch.preset && !patch.slots) {
         const fromPreset = presetSlots(next.preset);
         if (fromPreset) next.slots = fromPreset;
@@ -2443,7 +2961,7 @@ const WT_HOST = (() => {
     }
 
     function fallbackChipText(wait, at) {
-      const titles = { clarify: 'Waiting on you', approval: 'Approval needed', generic: 'Waiting on you', gate: 'Waiting on you', busy: 'Working' };
+      const titles = { clarify: 'Waiting on you', approval: 'Approval needed', generic: 'Waiting on you', gate: 'Waiting on you', busy: 'Working', idle: 'Idle' };
       const tone = wait.endsAt == null
         ? 'ok'
         : fallbackFraction(wait, at) <= 0.25
@@ -2454,9 +2972,11 @@ const WT_HOST = (() => {
       return {
         title: titles[wait.kind] || titles.generic,
         detail: wait.reason || '',
-        time: wait.endsAt != null
-          ? fallbackClock(wait.endsAt - at)
-          : 'waiting ' + fallbackClock(at - wait.startedAt),
+        time: wait.kind === 'idle'
+          ? ''
+          : wait.endsAt != null
+            ? fallbackClock(wait.endsAt - at)
+            : 'waiting ' + fallbackClock(at - wait.startedAt),
         fraction: fallbackFraction(wait, at),
         tone,
       };
@@ -2471,10 +2991,16 @@ const WT_HOST = (() => {
       const text = isFn(core.chipText) ? core.chipText(wait, at) : fallbackChipText(wait, at);
       let color = 'accent';
       let sendColor = 'accent';
-      if (isFn(core.slotColor)) {
+      if (wait.kind === 'idle') {
+        color = settings.idleColor || 'accent';
+        sendColor = settings.idleColor || 'accent';
+      } else if (fraction == null) {
+        color = settings.workingColor || 'accent';
+        sendColor = settings.workingColor || 'accent';
+      } else if (isFn(core.slotColor)) {
         try {
-          if (fraction != null) color = core.slotColor(settings.slots, fraction);
-          sendColor = core.slotColor(settings.sendSlots || settings.slots, fraction == null ? 1 : fraction);
+          color = core.slotColor(settings.slots, fraction);
+          sendColor = core.slotColor(settings.sendSlots || settings.slots, fraction);
         } catch (err) {
           color = 'accent';
           sendColor = 'accent';
@@ -2499,7 +3025,7 @@ const WT_HOST = (() => {
       return now() < wait.endsAt;
     }
 
-    function pickActive() {
+    function pickActive(settings) {
       if (preview && isLive(preview)) return preview;
       const focus = focusedId();
       let best = null;
@@ -2509,6 +3035,20 @@ const WT_HOST = (() => {
       });
       if (best) return best;
       if (generic && (!focus || generic.sessionId === focus)) return generic;
+      const s = settings || readState().settings || DEFAULT_SETTINGS;
+      if (s.enabled && s.idleAnim && s.idleAnim !== 'none' && !idleDismissed) {
+        if (idleStartedAt == null) idleStartedAt = now();
+        return {
+          promptId: '__idle__',
+          kind: 'idle',
+          source: 'idle',
+          startedAt: idleStartedAt,
+          endsAt: null,
+          reason: '',
+          sessionId: focus,
+          choices: null,
+        };
+      }
       return null;
     }
 
@@ -2539,23 +3079,33 @@ const WT_HOST = (() => {
         lastFocused = focus;
         if (generic && generic.sessionId !== focus) generic = null;
         if (preview && preview.sessionId !== focus) preview = null;
+        idleDismissed = false;
+        idleStartedAt = null;
       }
       if (preview && preview.endsAt != null && now() >= preview.endsAt) preview = null;
 
       const current = readState();
-      const wait = pickActive();
-      const model = buildModel(wait, current.settings || DEFAULT_SETTINGS);
+      const activeSettings = current.settings || DEFAULT_SETTINGS;
+      const wait = pickActive(activeSettings);
+      if (wait && wait.kind !== 'idle') {
+        idleDismissed = false;
+        idleStartedAt = null;
+      }
+      const model = buildModel(wait, activeSettings);
       const hostModelName = currentHostModelName();
       if (model) {
         model.hostModelName = hostModelName;
-        model.showModelInChip = (current.settings || DEFAULT_SETTINGS).showModelInChip !== false;
-        model.workingAnim = (current.settings || DEFAULT_SETTINGS).workingAnim;
-        model.waitingAnim = (current.settings || DEFAULT_SETTINGS).waitingAnim;
+        model.showModelInChip = activeSettings.showModelInChip !== false;
+        model.workingAnim = activeSettings.workingAnim;
+        model.workingColor = activeSettings.workingColor;
+        model.idleAnim = activeSettings.idleAnim;
+        model.idleColor = activeSettings.idleColor;
+        model.waitingAnim = activeSettings.waitingAnim;
       }
       const next = {
         wait: wait,
         model: model,
-        settings: current.settings || DEFAULT_SETTINGS,
+        settings: activeSettings,
         hostModelName: hostModelName,
         clarifyTimeout: current.clarifyTimeout != null ? current.clarifyTimeout : null,
         clarifyStatus: current.clarifyStatus || null,
@@ -2579,6 +3129,7 @@ const WT_HOST = (() => {
       const active = pickActive();
       if (active && active.source === 'event') waits.delete(active.promptId);
       else if (active && active.source === 'poll') generic = null;
+      else if (active && active.source === 'idle') idleDismissed = true;
       publish();
     }
 
@@ -2877,6 +3428,10 @@ const WT_HOST = (() => {
 
     function setSettings(patch) {
       const next = normalizeSettings(patch);
+      if (patch && Object.prototype.hasOwnProperty.call(patch, 'idleAnim')) {
+        idleDismissed = false;
+        idleStartedAt = null;
+      }
       const current = readState();
       store.set({
         wait: current.wait,
