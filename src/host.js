@@ -41,6 +41,12 @@ const WT_HOST = (() => {
     showWaitingTimer: true,
     showWorkingTimer: true,
     showIdleTimer: false,
+    // Per-element visibility in the chat chip.
+    showChipDot: true,
+    showChipStatus: true,
+    showChipDetail: true,
+    showChipAnim: true,
+    showChipDismiss: true,
   };
 
   const SETTLE_TYPES = { 'clarify.request': 'clarify', 'approval.request': 'approval' };
@@ -139,6 +145,11 @@ const WT_HOST = (() => {
       showWaitingTimer: base.showWaitingTimer !== false,
       showWorkingTimer: base.showWorkingTimer !== false,
       showIdleTimer: base.showIdleTimer === true,
+      showChipDot: base.showChipDot !== false,
+      showChipStatus: base.showChipStatus !== false,
+      showChipDetail: base.showChipDetail !== false,
+      showChipAnim: base.showChipAnim !== false,
+      showChipDismiss: base.showChipDismiss !== false,
     };
   }
 
@@ -428,6 +439,11 @@ const WT_HOST = (() => {
         model.showWaitingTimer = activeSettings.showWaitingTimer !== false;
         model.showWorkingTimer = activeSettings.showWorkingTimer !== false;
         model.showIdleTimer = activeSettings.showIdleTimer === true;
+        model.showChipDot = activeSettings.showChipDot !== false;
+        model.showChipStatus = activeSettings.showChipStatus !== false;
+        model.showChipDetail = activeSettings.showChipDetail !== false;
+        model.showChipAnim = activeSettings.showChipAnim !== false;
+        model.showChipDismiss = activeSettings.showChipDismiss !== false;
       }
       const next = {
         wait: wait,

@@ -228,7 +228,12 @@ Settings persist per profile through the plugin's own storage namespace. Default
   "chipTimerSide": "right",
   "showWaitingTimer": true,
   "showWorkingTimer": true,
-  "showIdleTimer": false
+  "showIdleTimer": false,
+  "showChipDot": true,
+  "showChipStatus": true,
+  "showChipDetail": true,
+  "showChipAnim": true,
+  "showChipDismiss": true
 }
 ```
 

@@ -2052,6 +2052,23 @@ const WT_UI = (function () {
               switchRow('showWaitingTimer', 'Waiting timer', 'Show countdown/elapsed timer while waiting', true),
               switchRow('showWorkingTimer', 'Working timer', 'Show elapsed timer while working', true),
               switchRow('showIdleTimer', 'Idle timer', 'Show elapsed timer while idle', false),
+              jsx('div', {
+                key: 'chip-elements',
+                'data-wt-chip-elements': true,
+                style: { display: 'flex', flexDirection: 'column', gap: '8px', paddingTop: '2px' },
+                children: [
+                  jsx('span', {
+                    key: 'h',
+                    style: { fontSize: '11px', color: 'var(--ui-text-tertiary)' },
+                    children: 'Chip elements'
+                  }),
+                  switchRow('showChipDot', 'Status dot', 'Coloured dot at the start of the chip', true),
+                  switchRow('showChipStatus', 'Status text', 'Status label (Waiting on you / Working / Idle)', true),
+                  switchRow('showChipDetail', 'Prompt detail', 'Reason or prompt text when provided', true),
+                  switchRow('showChipAnim', 'Chip animation', 'Animated ring or loading indicator in the chip', true),
+                  switchRow('showChipDismiss', 'Dismiss button', 'Close button (×) on the right side of the chip', true)
+                ]
+              }),
               switchRow('hideWaitingMessage', 'Hide waiting notice', 'Hide "Waiting for <model>" from the chat transcript'),
               jsx('div', {
                 key: 'timeout',
@@ -2283,26 +2300,36 @@ const WT_UI = (function () {
           ? (model.showWorkingTimer !== false && !!info.time)
           : (model.showWaitingTimer !== false && !!info.time);
 
-      var ringEl = jsx('span', {
-        key: 'ring',
-        'data-wt-ring': true,
-        'aria-hidden': true,
-        style: { flex: '0 0 auto', width: animSize + 'px', height: animSize + 'px', display: 'inline-block' },
-        dangerouslySetInnerHTML: { __html: svg }
-      });
+      var showDot = model.showChipDot !== false;
+      var showStatus = model.showChipStatus !== false;
+      var showDetail = model.showChipDetail !== false;
+      var showAnim = model.showChipAnim !== false;
+      var showDismiss = model.showChipDismiss !== false;
 
-      var toneEl = jsx('span', {
-        key: 'tone',
-        'data-wt-tone': info.tone,
-        'aria-hidden': true,
-        style: {
-          flex: '0 0 auto',
-          width: '7px',
-          height: '7px',
-          borderRadius: '999px',
-          background: toneColor(info.tone)
-        }
-      });
+      var ringEl = showAnim
+        ? jsx('span', {
+            key: 'ring',
+            'data-wt-ring': true,
+            'aria-hidden': true,
+            style: { flex: '0 0 auto', width: animSize + 'px', height: animSize + 'px', display: 'inline-block' },
+            dangerouslySetInnerHTML: { __html: svg }
+          })
+        : null;
+
+      var toneEl = showDot
+        ? jsx('span', {
+            key: 'tone',
+            'data-wt-tone': info.tone,
+            'aria-hidden': true,
+            style: {
+              flex: '0 0 auto',
+              width: '7px',
+              height: '7px',
+              borderRadius: '999px',
+              background: toneColor(info.tone)
+            }
+          })
+        : null;
 
       var timeEl = showTimer
         ? jsx('span', {
@@ -2319,10 +2346,15 @@ const WT_UI = (function () {
           })
         : null;
 
-      var children = [
-        // When animation is on the left, it replaces the status dot on the far left.
-        animSide === 'left' ? ringEl : toneEl,
-        jsx('span', {
+      var children = [];
+      // When animation is on the left (and visible), it replaces the status dot on the far left.
+      if (animSide === 'left' && ringEl) {
+        children.push(ringEl);
+      } else if (toneEl) {
+        children.push(toneEl);
+      }
+      if (showStatus) {
+        children.push(jsx('span', {
           key: 'title',
           style: {
             flex: '0 0 auto',
@@ -2331,20 +2363,21 @@ const WT_UI = (function () {
             color: 'var(--ui-text-primary)'
           },
           children: info.title
-        })
-      ];
+        }));
+      }
 
       // When timer is on the left, it sits right after the status title.
       if (timeEl && timerSide === 'left') {
         children.push(timeEl);
       }
 
-      if (animSide === 'center') {
-        if (effectiveDetail) {
+      var visibleDetail = showDetail ? effectiveDetail : '';
+      if (animSide === 'center' && ringEl) {
+        if (visibleDetail) {
           children.push(jsx('span', {
             key: 'detail',
             'data-wt-detail': true,
-            title: effectiveDetail,
+            title: visibleDetail,
             style: {
               flex: '0 1 auto',
               minWidth: 0,
@@ -2353,17 +2386,17 @@ const WT_UI = (function () {
               whiteSpace: 'nowrap',
               color: 'var(--ui-text-secondary)'
             },
-            children: effectiveDetail
+            children: visibleDetail
           }));
         }
         children.push(jsx('span', { key: 'spacer-left', style: { flex: '1 1 0', minWidth: 0 } }));
         children.push(ringEl);
         children.push(jsx('span', { key: 'spacer-right', style: { flex: '1 1 0', minWidth: 0 } }));
-      } else if (effectiveDetail) {
+      } else if (visibleDetail) {
         children.push(jsx('span', {
           key: 'detail',
           'data-wt-detail': true,
-          title: effectiveDetail,
+          title: visibleDetail,
           style: {
             flex: '1 1 auto',
             minWidth: 0,
@@ -2372,7 +2405,7 @@ const WT_UI = (function () {
             whiteSpace: 'nowrap',
             color: 'var(--ui-text-secondary)'
           },
-          children: effectiveDetail
+          children: visibleDetail
         }));
       } else {
         children.push(jsx('span', { key: 'spacer', style: { flex: '1 1 auto', minWidth: 0 } }));
@@ -2382,32 +2415,34 @@ const WT_UI = (function () {
         children.push(timeEl);
       }
 
-      if (animSide === 'right') {
+      if (animSide === 'right' && ringEl) {
         children.push(ringEl);
       }
 
-      children.push(jsx('button', {
-        key: 'dismiss',
-        type: 'button',
-        'data-wt-dismiss': true,
-        'aria-label': 'Dismiss wait',
-        title: 'Dismiss',
-        onClick: function (ev) {
-          if (typeof model.onDismiss === 'function') model.onDismiss(ev);
-        },
-        style: {
-          flex: '0 0 auto',
-          padding: '0 2px',
-          border: 'none',
-          background: 'transparent',
-          color: 'var(--ui-text-tertiary)',
-          font: 'inherit',
-          fontSize: '13px',
-          lineHeight: 1,
-          cursor: 'pointer'
-        },
-        children: '\u00d7'
-      }));
+      if (showDismiss) {
+        children.push(jsx('button', {
+          key: 'dismiss',
+          type: 'button',
+          'data-wt-dismiss': true,
+          'aria-label': 'Dismiss wait',
+          title: 'Dismiss',
+          onClick: function (ev) {
+            if (typeof model.onDismiss === 'function') model.onDismiss(ev);
+          },
+          style: {
+            flex: '0 0 auto',
+            padding: '0 2px',
+            border: 'none',
+            background: 'transparent',
+            color: 'var(--ui-text-tertiary)',
+            font: 'inherit',
+            fontSize: '13px',
+            lineHeight: 1,
+            cursor: 'pointer'
+          },
+          children: '\u00d7'
+        }));
+      }
 
       return jsx('div', {
         'data-wt-chip': 'hermes-timeout-meter',
@@ -2963,6 +2998,12 @@ const WT_HOST = (() => {
     showWaitingTimer: true,
     showWorkingTimer: true,
     showIdleTimer: false,
+    // Per-element visibility in the chat chip.
+    showChipDot: true,
+    showChipStatus: true,
+    showChipDetail: true,
+    showChipAnim: true,
+    showChipDismiss: true,
   };
 
   const SETTLE_TYPES = { 'clarify.request': 'clarify', 'approval.request': 'approval' };
@@ -3061,6 +3102,11 @@ const WT_HOST = (() => {
       showWaitingTimer: base.showWaitingTimer !== false,
       showWorkingTimer: base.showWorkingTimer !== false,
       showIdleTimer: base.showIdleTimer === true,
+      showChipDot: base.showChipDot !== false,
+      showChipStatus: base.showChipStatus !== false,
+      showChipDetail: base.showChipDetail !== false,
+      showChipAnim: base.showChipAnim !== false,
+      showChipDismiss: base.showChipDismiss !== false,
     };
   }
 
@@ -3350,6 +3396,11 @@ const WT_HOST = (() => {
         model.showWaitingTimer = activeSettings.showWaitingTimer !== false;
         model.showWorkingTimer = activeSettings.showWorkingTimer !== false;
         model.showIdleTimer = activeSettings.showIdleTimer === true;
+        model.showChipDot = activeSettings.showChipDot !== false;
+        model.showChipStatus = activeSettings.showChipStatus !== false;
+        model.showChipDetail = activeSettings.showChipDetail !== false;
+        model.showChipAnim = activeSettings.showChipAnim !== false;
+        model.showChipDismiss = activeSettings.showChipDismiss !== false;
       }
       const next = {
         wait: wait,

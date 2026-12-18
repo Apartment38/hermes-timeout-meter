@@ -155,13 +155,25 @@ function byType(type) {
 
 /* ------------------------------------------------------------------ tests */
 
-test('SettingsPage: enable and timer switches', () => {
+test('SettingsPage: enable, timer, and chip-element switches', () => {
   const ui = makeUI();
   const tree = ui.SettingsPage({ settings: {}, setSettings() {} });
   const switches = findAll(tree, (n) => isElement(n) && n.props.role === 'switch');
-  assert.equal(switches.length, 6, 'expected six switches');
+  assert.equal(switches.length, 11, 'expected eleven switches');
   const ids = switches.map((s) => s.props['data-wt-switch']).sort();
-  assert.deepEqual(ids, ['chatChip', 'hideWaitingMessage', 'sendRing', 'showIdleTimer', 'showWaitingTimer', 'showWorkingTimer']);
+  assert.deepEqual(ids, [
+    'chatChip',
+    'hideWaitingMessage',
+    'sendRing',
+    'showChipAnim',
+    'showChipDetail',
+    'showChipDismiss',
+    'showChipDot',
+    'showChipStatus',
+    'showIdleTimer',
+    'showWaitingTimer',
+    'showWorkingTimer'
+  ]);
   for (const s of switches) {
     assert.equal(s.type, 'button');
     const id = s.props['data-wt-switch'];
@@ -287,7 +299,20 @@ test('SettingsPage: live 48px preview ring and Test 15s wait hook', () => {
   // followed by the chat-chip toggle, Test buttons, timer switches, and remaining switches.
   const order = findAll(tree, (n) => isElement(n) && (n.props['data-wt-switch'] !== undefined || n.props['data-wt-test'] !== undefined))
     .map((n) => (n.props['data-wt-test'] !== undefined ? 'TEST' : n.props['data-wt-switch']));
-  assert.deepEqual(order.slice(0, 7), ['sendRing', 'chatChip', 'TEST', 'showWaitingTimer', 'showWorkingTimer', 'showIdleTimer', 'hideWaitingMessage']);
+  assert.deepEqual(order.slice(0, 12), [
+    'sendRing',
+    'chatChip',
+    'TEST',
+    'showWaitingTimer',
+    'showWorkingTimer',
+    'showIdleTimer',
+    'showChipDot',
+    'showChipStatus',
+    'showChipDetail',
+    'showChipAnim',
+    'showChipDismiss',
+    'hideWaitingMessage'
+  ]);
 
   const serializedTop = JSON.stringify(tree);
   assert.ok(
@@ -401,6 +426,19 @@ test('SettingsPage + ChatChip: animation side, timer side, and per-state timer t
   const sizedRing = findAll(idleOn, (n) => isElement(n) && n.props['data-wt-ring'] === true)[0];
   assert.equal(sizedRing.props.style.width, '32px');
   assert.match(sizedRing.props.dangerouslySetInnerHTML.__html, /data-size="32"/);
+
+  // Per-element visibility toggles hide each individual chip element.
+  const allHidden = ui.ChatChip({
+    model: Object.assign({}, baseModel, {
+      showChipDot: false,
+      showChipStatus: false,
+      showChipDetail: false,
+      showChipAnim: false,
+      showChipDismiss: false,
+      showWaitingTimer: false
+    })
+  });
+  assert.deepEqual(allHidden.props.children.map((c) => c.props.key), ['spacer']);
 });
 
 test('SettingsPage: hostile slot value never reaches markup', () => {

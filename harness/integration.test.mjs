@@ -93,6 +93,11 @@ test('bundle shape and register defaults', async (t) => {
     showWaitingTimer: true,
     showWorkingTimer: true,
     showIdleTimer: false,
+    showChipDot: true,
+    showChipStatus: true,
+    showChipDetail: true,
+    showChipAnim: true,
+    showChipDismiss: true,
   });
 
   env.dispose();
@@ -303,8 +308,10 @@ test('working/idle animation settings persist and idle animation activates when 
   assert.equal(model.chipTimerSide, 'left');
   assert.equal(model.chipAnimSize, 30);
 
-  inst.setSettings({ chipAnimSide: 'center' });
+  inst.setSettings({ chipAnimSide: 'center', showChipDot: false, showChipDismiss: false });
   assert.equal(inst.__test.model().chipAnimSide, 'center');
+  assert.equal(inst.__test.model().showChipDot, false);
+  assert.equal(inst.__test.model().showChipDismiss, false);
 
   // Busy turn takes priority and uses workingAnim + workingColor.
   env.setSessions([{ id: 'sess-1', status: 'working' }]);
