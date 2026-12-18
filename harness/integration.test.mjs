@@ -50,6 +50,7 @@ test('bundle shape and register defaults', async (t) => {
   assert.equal(env.pages.length, 1, 'one settings page');
   assert.equal(env.pages[0].id, 'meter');
   assert.equal(env.pages[0].title, 'Hermes Timeout Meter');
+  assert.equal(env.pages[0].icon, 'watch');
 
   // Contract §host.5: two toggle commands plus the 15s preview command.
   const palette = areaOf('palette');

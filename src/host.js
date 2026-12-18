@@ -1026,7 +1026,7 @@ const WT_HOST = (() => {
         const res = ctx.registerSettingsPage({
           id: 'meter',
           title: 'Hermes Timeout Meter',
-          icon: 'timer',
+          icon: 'watch',
           render: live(settingsView),
         });
         settingsPageDisposer = isFn(res) ? res : null;
