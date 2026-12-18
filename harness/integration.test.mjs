@@ -54,9 +54,9 @@ test('bundle shape and register defaults', async (t) => {
   // Contract §host.5: two toggle commands plus the 15s preview command.
   const palette = areaOf('palette');
   const toggles = palette.filter((r) => /toggle/i.test(r.title || ''));
-  assert.equal(toggles.length, 4, 'four palette toggle commands');
+  assert.equal(toggles.length, 3, 'three palette toggle commands');
   assert.equal(palette.filter((r) => /preview/i.test(r.title || '')).length, 1, 'one palette preview command');
-  assert.equal(palette.length, 5, 'palette total = 4 toggles + preview');
+  assert.equal(palette.length, 4, 'palette total = 3 toggles + preview');
   // PaletteContribution is a DATA row: the palette builds the row from
   // `data.label` + `data.run` and drops anything without a label.
   for (const row of palette) {
@@ -82,7 +82,6 @@ test('bundle shape and register defaults', async (t) => {
     sendSlots: ['accent', 'green', 'yellow', 'red'],
     timeoutSec: 600,
     hideWaitingMessage: false,
-    showModelInChip: true,
     workingAnim: 'marching-ring',
     workingColor: 'accent',
     idleAnim: 'none',

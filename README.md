@@ -158,9 +158,6 @@ Worth knowing before installing, in the terms the catalog asks plugins to disclo
   attribute and stylesheet are removed when the plugin unloads or disables the toggle.
   This is cosmetic only — it never modifies core components, JavaScript, or React state.
   The toggle defaults OFF so no DOM changes happen without your explicit choice.
-- **Reads the model name from `host.state.model`** while the chip is showing a busy turn,
-  and displays it as the chip's detail text when the `showModelInChip` toggle is on. No
-  config writes, no persistent storage for this value.
 - **Stores its own settings** in the app's per-plugin storage (booleans, animation
   names, working/idle overlay colours, and separate preset + four colour slots for
   the waiting ring and the ring around send). No credentials, no other plugin's
@@ -194,7 +191,6 @@ blocking the composer:
 - `Hermes Timeout Meter: toggle chat chip`
 - `Hermes Timeout Meter: toggle send ring`
 - `Hermes Timeout Meter: toggle hide waiting message`
-- `Hermes Timeout Meter: toggle show model in chip`
 - `Hermes Timeout Meter: preview a 15s wait`
 
 The settings page also includes three dropdowns to choose **loading animations**: one for
@@ -217,7 +213,6 @@ Settings persist per profile through the plugin's own storage namespace. Default
   "chatChip": true,
   "sendRing": true,
   "hideWaitingMessage": false,
-  "showModelInChip": true,
   "preset": "four",
   "slots": ["accent", "green", "yellow", "red"],
   "sendPreset": "four",

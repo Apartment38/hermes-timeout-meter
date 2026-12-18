@@ -56,16 +56,12 @@ Constraints that shape everything:
   - `chatChip`: a compact chip in `COMPOSER_AREAS.top` showing a label, the reason, mono time, and
     a mini ring.
   - `sendRing`: a ring drawn AROUND the composer's send button.
-- **Waiting message controls** (default OFF/ON, independently toggleable):
+- **Waiting message control** (default OFF):
   - `hideWaitingMessage`: when ON, injects CSS (`display:none!important`) that hides the core
     "Waiting for &lt;model&gt;" status row from the chat transcript by targeting
     `[data-slot="aui_response-loading"]` and `[data-slot="aui_turn-activity"]`. The toggle is
     applied via a `data-wt-hide-waiting` attribute on `document.body`, so the hiding rule is
     unregistered when the plugin stops and never touches core code.
-  - `showModelInChip`: when ON (default) and the agent turn is busy (`kind: 'busy'`), the chip
-    renders the model name (from `host.state.model`) as its detail text, so the user sees
-    "Working — DeepSeek V4.1 Flash 1214" in the chip instead of a generic "Working". The
-    model name never overrides an explicit detail reason from a clarify/approval wait.
 - **Animation selectors** (three dropdowns in Settings):
   - `workingAnim`: loading animation shown when the agent is busy/thinking (indeterminate
     state), tinted by `workingColor` (token or `#rrggbb`). Options: `marching-ring`

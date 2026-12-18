@@ -1022,7 +1022,6 @@ const WT_UI = (function () {
               switchRow('showWorkingTimer', 'Working timer', 'Show elapsed timer while working', true),
               switchRow('showIdleTimer', 'Idle timer', 'Show elapsed timer while idle', false),
               switchRow('hideWaitingMessage', 'Hide waiting notice', 'Hide "Waiting for <model>" from the chat transcript'),
-              switchRow('showModelInChip', 'Show model in chip', 'Show model name in the chip when working'),
               jsx('div', {
                 key: 'timeout',
                 'data-wt-clarify-section': true,
@@ -1213,10 +1212,7 @@ const WT_UI = (function () {
       if (!model) return null;
 
       var info = chipInfo(model);
-      // When showModelInChip is on, no other detail is set, and the host has
-      // supplied a model name, show the model name as the chip's detail text.
-      var showModel = model.showModelInChip && model.hostModelName;
-      var effectiveDetail = showModel && !info.detail ? String(model.hostModelName) : info.detail;
+      var effectiveDetail = info.detail;
       // Pass the animation preset to ringMarkup so custom loading animations
       // (spinner, orbit, pulse-ring, video indicators, etc.) can replace the
       // default ring SVG. idleAnim applies when idle; workingAnim when

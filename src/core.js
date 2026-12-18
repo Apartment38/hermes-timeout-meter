@@ -905,6 +905,8 @@ const WT_CORE = (() => {
       time = '';
     } else if (endsAt !== null) {
       time = formatClock(Math.max(0, endsAt - now));
+    } else if (kind === 'busy') {
+      time = formatClock(startedAt === null ? 0 : Math.max(0, now - startedAt));
     } else {
       time = 'waiting ' + formatClock(startedAt === null ? 0 : Math.max(0, now - startedAt));
     }

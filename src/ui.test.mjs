@@ -159,9 +159,9 @@ test('SettingsPage: enable and timer switches', () => {
   const ui = makeUI();
   const tree = ui.SettingsPage({ settings: {}, setSettings() {} });
   const switches = findAll(tree, (n) => isElement(n) && n.props.role === 'switch');
-  assert.equal(switches.length, 7, 'expected seven switches');
+  assert.equal(switches.length, 6, 'expected six switches');
   const ids = switches.map((s) => s.props['data-wt-switch']).sort();
-  assert.deepEqual(ids, ['chatChip', 'hideWaitingMessage', 'sendRing', 'showIdleTimer', 'showModelInChip', 'showWaitingTimer', 'showWorkingTimer']);
+  assert.deepEqual(ids, ['chatChip', 'hideWaitingMessage', 'sendRing', 'showIdleTimer', 'showWaitingTimer', 'showWorkingTimer']);
   for (const s of switches) {
     assert.equal(s.type, 'button');
     const id = s.props['data-wt-switch'];
@@ -287,7 +287,7 @@ test('SettingsPage: live 48px preview ring and Test 15s wait hook', () => {
   // followed by the chat-chip toggle, Test buttons, timer switches, and remaining switches.
   const order = findAll(tree, (n) => isElement(n) && (n.props['data-wt-switch'] !== undefined || n.props['data-wt-test'] !== undefined))
     .map((n) => (n.props['data-wt-test'] !== undefined ? 'TEST' : n.props['data-wt-switch']));
-  assert.deepEqual(order.slice(0, 8), ['sendRing', 'chatChip', 'TEST', 'showWaitingTimer', 'showWorkingTimer', 'showIdleTimer', 'hideWaitingMessage', 'showModelInChip']);
+  assert.deepEqual(order.slice(0, 7), ['sendRing', 'chatChip', 'TEST', 'showWaitingTimer', 'showWorkingTimer', 'showIdleTimer', 'hideWaitingMessage']);
 
   const serializedTop = JSON.stringify(tree);
   assert.ok(
@@ -880,66 +880,6 @@ test('ChatChip: time, truncated detail, tone dot, dismiss', () => {
   assert.equal(allText(dismiss), '\u00d7');
   dismiss.props.onClick({});
   assert.equal(dismissed, 1);
-});
-
-test('ChatChip: shows model name as detail when showModelInChip is on and hostModelName is set', () => {
-  const ui = makeUI();
-  const model = {
-    title: 'Working',
-    detail: '',
-    time: '0:12',
-    fraction: null,
-    tone: 'ok',
-    kind: 'busy',
-    hostModelName: 'DeepSeek V4.1 Flash 1214',
-    showModelInChip: true,
-    onDismiss: () => {}
-  };
-  const tree = ui.ChatChip({ model });
-  const text = allText(tree);
-  assert.ok(text.indexOf('Working') !== -1, 'title rendered');
-  assert.ok(text.indexOf('DeepSeek V4.1 Flash 1214') !== -1, 'model name rendered as detail');
-  assert.ok(text.indexOf('0:12') !== -1, 'time rendered');
-  const detail = findAll(tree, (n) => isElement(n) && n.props['data-wt-detail'] === true)[0];
-  assert.equal(detail.props.children, 'DeepSeek V4.1 Flash 1214', 'model name is the detail text');
-});
-
-test('ChatChip: does not show model name when showModelInChip is false', () => {
-  const ui = makeUI();
-  const model = {
-    title: 'Working',
-    detail: '',
-    time: '0:12',
-    fraction: null,
-    tone: 'ok',
-    kind: 'busy',
-    hostModelName: 'DeepSeek V4.1 Flash 1214',
-    showModelInChip: false,
-    onDismiss: () => {}
-  };
-  const tree = ui.ChatChip({ model });
-  const text = allText(tree);
-  assert.ok(text.indexOf('DeepSeek V4.1 Flash 1214') === -1, 'model name NOT rendered');
-  const detailEls = findAll(tree, (n) => isElement(n) && n.props['data-wt-detail'] === true);
-  assert.equal(detailEls.length, 0, 'no detail element when model name suppressed');
-});
-
-test('ChatChip: real detail text takes priority over model name', () => {
-  const ui = makeUI();
-  const model = {
-    title: 'Waiting on you',
-    detail: 'Which file to edit?',
-    time: '8:42',
-    fraction: 0.5,
-    tone: 'warn',
-    kind: 'clarify',
-    hostModelName: 'DeepSeek V4.1 Flash 1214',
-    showModelInChip: true,
-    onDismiss: () => {}
-  };
-  const tree = ui.ChatChip({ model });
-  const detail = findAll(tree, (n) => isElement(n) && n.props['data-wt-detail'] === true)[0];
-  assert.equal(detail.props.children, 'Which file to edit?', 'real detail wins over model name');
 });
 
 test('ChatChip: no raw hex in props; band colour actually reaches the ring', () => {

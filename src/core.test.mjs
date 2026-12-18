@@ -638,12 +638,20 @@ test('video animations: all 15 grid, orb, and 3D particle options animate and re
   }
 });
 
-test('chipText handles idle kind cleanly', () => {
+test('chipText handles idle and busy kinds cleanly', () => {
   const out = CORE.chipText({ kind: 'idle', startedAt: 1000, endsAt: null, reason: '' }, 5000);
   assert.deepEqual(out, {
     title: 'Idle',
     detail: '',
     time: '',
+    fraction: null,
+    tone: 'ok'
+  });
+  const busy = CORE.chipText({ kind: 'busy', startedAt: 1000, endsAt: null, reason: '' }, 13000);
+  assert.deepEqual(busy, {
+    title: 'Working',
+    detail: '',
+    time: '0:12',
     fraction: null,
     tone: 'ok'
   });

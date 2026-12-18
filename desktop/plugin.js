@@ -911,6 +911,8 @@ const WT_CORE = (() => {
       time = '';
     } else if (endsAt !== null) {
       time = formatClock(Math.max(0, endsAt - now));
+    } else if (kind === 'busy') {
+      time = formatClock(startedAt === null ? 0 : Math.max(0, now - startedAt));
     } else {
       time = 'waiting ' + formatClock(startedAt === null ? 0 : Math.max(0, now - startedAt));
     }
@@ -1980,7 +1982,6 @@ const WT_UI = (function () {
               switchRow('showWorkingTimer', 'Working timer', 'Show elapsed timer while working', true),
               switchRow('showIdleTimer', 'Idle timer', 'Show elapsed timer while idle', false),
               switchRow('hideWaitingMessage', 'Hide waiting notice', 'Hide "Waiting for <model>" from the chat transcript'),
-              switchRow('showModelInChip', 'Show model in chip', 'Show model name in the chip when working'),
               jsx('div', {
                 key: 'timeout',
                 'data-wt-clarify-section': true,
@@ -2171,10 +2172,7 @@ const WT_UI = (function () {
       if (!model) return null;
 
       var info = chipInfo(model);
-      // When showModelInChip is on, no other detail is set, and the host has
-      // supplied a model name, show the model name as the chip's detail text.
-      var showModel = model.showModelInChip && model.hostModelName;
-      var effectiveDetail = showModel && !info.detail ? String(model.hostModelName) : info.detail;
+      var effectiveDetail = info.detail;
       // Pass the animation preset to ringMarkup so custom loading animations
       // (spinner, orbit, pulse-ring, video indicators, etc.) can replace the
       // default ring SVG. idleAnim applies when idle; workingAnim when
@@ -2851,11 +2849,8 @@ const WT_HOST = (() => {
     // constant is only the fallback for when no config read answers.
     timeoutSec: 600,
     // Hide the core "Waiting for <model>" message from the chat transcript
-    // (data-slot="aui_response-loading" and aui_turn-activity rows). The
-    // chip can show model info instead when showModelInChip is on.
+    // (data-slot="aui_response-loading" and aui_turn-activity rows).
     hideWaitingMessage: false,
-    // Show the model name in the chip when the agent is busy working.
-    showModelInChip: true,
     // Animation preset + overlay colour for the working (busy/thinking) state.
     workingAnim: 'marching-ring',
     workingColor: 'accent',
@@ -2956,7 +2951,6 @@ const WT_HOST = (() => {
         ? Math.min(Math.max(Number(base.timeoutSec), 0), 86400)
         : DEFAULT_SETTINGS.timeoutSec,
       hideWaitingMessage: base.hideWaitingMessage === true,
-      showModelInChip: base.showModelInChip !== false,
       workingAnim: validWorking ? base.workingAnim : DEFAULT_SETTINGS.workingAnim,
       workingColor: cleanColor(base.workingColor, DEFAULT_SETTINGS.workingColor),
       idleAnim: validIdle ? base.idleAnim : DEFAULT_SETTINGS.idleAnim,
@@ -3030,8 +3024,6 @@ const WT_HOST = (() => {
       wait: null,
       model: null,
       settings: storedSettings(),
-      // The model name from host.state.model, read on every publish() tick.
-      hostModelName: '',
       // The real `agent.clarify_timeout` (seconds) once a config read has
       // answered, plus the last refresh/copy feedback for the settings page
       // to report. Both survive publish()/setSettings().
@@ -3044,7 +3036,6 @@ const WT_HOST = (() => {
         wait: null,
         model: null,
         settings: cloneSettings(DEFAULT_SETTINGS),
-        hostModelName: '',
         clarifyTimeout: null,
         clarifyStatus: null,
       };
@@ -3134,7 +3125,9 @@ const WT_HOST = (() => {
           ? ''
           : wait.endsAt != null
             ? fallbackClock(wait.endsAt - at)
-            : 'waiting ' + fallbackClock(at - wait.startedAt),
+            : wait.kind === 'busy'
+              ? fallbackClock(at - wait.startedAt)
+              : 'waiting ' + fallbackClock(at - wait.startedAt),
         fraction: fallbackFraction(wait, at),
         tone,
       };
@@ -3224,18 +3217,6 @@ const WT_HOST = (() => {
       }
     }
 
-    function currentHostModelName() {
-      var name = '';
-      try {
-        var ma = host.state && host.state.model;
-        if (ma && isFn(ma.get)) {
-          var v = ma.get();
-          if (v != null && v !== '') name = String(v);
-        }
-      } catch (e) { /* best effort */ }
-      return name;
-    }
-
     function publish() {
       const focus = focusedId();
       if (focus !== lastFocused) {
@@ -3257,10 +3238,7 @@ const WT_HOST = (() => {
         idleStartedAt = null;
       }
       const model = buildModel(wait, activeSettings);
-      const hostModelName = currentHostModelName();
       if (model) {
-        model.hostModelName = hostModelName;
-        model.showModelInChip = activeSettings.showModelInChip !== false;
         model.workingAnim = activeSettings.workingAnim;
         model.workingColor = activeSettings.workingColor;
         model.idleAnim = activeSettings.idleAnim;
@@ -3276,7 +3254,6 @@ const WT_HOST = (() => {
         wait: wait,
         model: model,
         settings: activeSettings,
-        hostModelName: hostModelName,
         clarifyTimeout: current.clarifyTimeout != null ? current.clarifyTimeout : null,
         clarifyStatus: current.clarifyStatus || null,
       };
@@ -3608,7 +3585,6 @@ const WT_HOST = (() => {
         wait: current.wait,
         model: current.model,
         settings: next,
-        hostModelName: current.hostModelName || '',
         clarifyTimeout: current.clarifyTimeout != null ? current.clarifyTimeout : null,
         clarifyStatus: current.clarifyStatus || null,
       });
@@ -3658,7 +3634,6 @@ const WT_HOST = (() => {
         wait: current.wait,
         model: current.model,
         settings: settings,
-        hostModelName: current.hostModelName || '',
         clarifyTimeout: n,
         clarifyStatus: status || null,
       });
@@ -3740,7 +3715,6 @@ const WT_HOST = (() => {
         wait: current.wait,
         model: current.model,
         settings: current.settings,
-        hostModelName: current.hostModelName || '',
         clarifyTimeout: current.clarifyTimeout != null ? current.clarifyTimeout : null,
         clarifyStatus: status || null,
       });
@@ -3881,11 +3855,6 @@ const WT_HOST = (() => {
         'toggle-hide-waiting',
         'Hermes Timeout Meter: toggle hide waiting message',
         () => toggleFlag('hideWaitingMessage')
-      ));
-      mount('cmd-show-model', 'toggle-show-model', paletteCommand(
-        'toggle-show-model',
-        'Hermes Timeout Meter: toggle show model in chip',
-        () => toggleFlag('showModelInChip')
       ));
       mount('cmd-preview', 'preview', paletteCommand(
         'preview',
