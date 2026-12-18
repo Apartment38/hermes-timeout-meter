@@ -547,11 +547,28 @@ test('workingSvg pulse-ring produces pulsing ring markup', () => {
   assert.ok(svg.indexOf('opacity') !== -1, 'pulse has opacity');
 });
 
-test('workingSvg bounce-dots produces dot markup', () => {
+test('workingSvg bounce-dots produces dot markup and bounces vertically with phase', () => {
   const svg = CORE.workingSvg({ size: 24, stroke: 2, anim: 'bounce-dots', color: 'accent' });
   const circles = svg.match(/<circle /g) || [];
   assert.equal(circles.length, 3, 'three bouncing dots');
   assert.ok(svg.indexOf('wt-b1') !== -1, 'bounce1 class');
+
+  const p0 = CORE.workingSvg({ size: 24, stroke: 2, anim: 'bounce-dots', color: 'accent', phase: 0 });
+  const p25 = CORE.workingSvg({ size: 24, stroke: 2, anim: 'bounce-dots', color: 'accent', phase: 0.25 });
+  const ys = (markup) => [...markup.matchAll(/cy="([^"]+)"/g)].map((m) => Number(m[1]));
+  assert.notDeepEqual(ys(p0), ys(p25), 'phase-driven bounce-dots moves dots vertically');
+});
+
+test('workingSvg scope disambiguates orb <defs> ids and neutralises hostile input', () => {
+  const a = CORE.workingSvg({ size: 28, anim: 'orb-flare', color: 'accent', phase: 0.2, scope: 'chip' });
+  const b = CORE.workingSvg({ size: 28, anim: 'orb-flare', color: 'accent', phase: 0.2, scope: 'prev-idle' });
+  assert.ok(a.includes('id="wt-c-orb-flare-28-chip"'), 'chip scope applied to clipPath id');
+  assert.ok(b.includes('id="wt-c-orb-flare-28-prev-idle"'), 'preview scope applied to clipPath id');
+  assert.notEqual(a, b, 'distinct scopes prevent duplicate SVG ids');
+
+  const hostile = CORE.workingSvg({ size: 28, anim: 'orb-flare', color: 'accent', phase: 0.2, scope: '" onload="alert(1)' });
+  assert.equal(hostile.indexOf('onload'), -1, 'hostile scope dropped');
+  assert.ok(hostile.includes('id="wt-c-orb-flare-28"'), 'invalid scope falls back to unscoped id');
 });
 
 test('waitingSvg produces countdown ring for each track type', () => {

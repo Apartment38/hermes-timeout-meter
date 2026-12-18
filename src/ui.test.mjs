@@ -159,11 +159,10 @@ test('SettingsPage: enable, timer, and chip-element switches', () => {
   const ui = makeUI();
   const tree = ui.SettingsPage({ settings: {}, setSettings() {} });
   const switches = findAll(tree, (n) => isElement(n) && n.props.role === 'switch');
-  assert.equal(switches.length, 11, 'expected eleven switches');
+  assert.equal(switches.length, 10, 'expected ten switches');
   const ids = switches.map((s) => s.props['data-wt-switch']).sort();
   assert.deepEqual(ids, [
     'chatChip',
-    'hideWaitingMessage',
     'sendRing',
     'showChipAnim',
     'showChipDetail',
@@ -299,7 +298,7 @@ test('SettingsPage: live 48px preview ring and Test 15s wait hook', () => {
   // followed by the chat-chip toggle, Test buttons, timer switches, and remaining switches.
   const order = findAll(tree, (n) => isElement(n) && (n.props['data-wt-switch'] !== undefined || n.props['data-wt-test'] !== undefined))
     .map((n) => (n.props['data-wt-test'] !== undefined ? 'TEST' : n.props['data-wt-switch']));
-  assert.deepEqual(order.slice(0, 12), [
+  assert.deepEqual(order.slice(0, 11), [
     'sendRing',
     'chatChip',
     'TEST',
@@ -310,8 +309,7 @@ test('SettingsPage: live 48px preview ring and Test 15s wait hook', () => {
     'showChipStatus',
     'showChipDetail',
     'showChipAnim',
-    'showChipDismiss',
-    'hideWaitingMessage'
+    'showChipDismiss'
   ]);
 
   const serializedTop = JSON.stringify(tree);
@@ -1084,16 +1082,35 @@ test('SendRing: returns nothing without a model or without a document', () => {
   assert.equal(ui.SendRing({ model: { fraction: 0.8, slots: ['accent', 'green', 'yellow', 'red'] } }), null);
 });
 
-test('STYLE: march keyframes, stroke transition, hiding rule, reduced-motion', () => {
+test('ChatChip: animates waiting track animations (pulse-track / orbit-track) with clock phase', () => {
+  const ui = makeUI();
+  const tree = ui.ChatChip({
+    model: {
+      kind: 'clarify',
+      title: 'Waiting on you',
+      detail: 'Approve?',
+      time: '1:00',
+      fraction: 0.6,
+      tone: 'ok',
+      color: 'green',
+      waitingAnim: 'pulse-track'
+    }
+  });
+  const ring = findAll(tree, (n) => isElement(n) && n.props['data-wt-ring'] === true)[0];
+  const html = ring.props.dangerouslySetInnerHTML.__html;
+  assert.match(html, /data-kind="waiting"/);
+  assert.match(html, /data-anim="pulse-track"/);
+  assert.match(html, /data-now="set"/, 'ChatChip must phase-drive waiting track animations');
+});
+
+test('STYLE: march keyframes, stroke transition, reduced-motion, no core data-slot selectors', () => {
   const ui = makeUI();
   const style = ui.STYLE();
   assert.equal(style.type, 'style');
   const css = style.props.dangerouslySetInnerHTML.__html;
   assert.ok(css.indexOf('@keyframes wt-march') !== -1, 'keyframe name present');
   assert.ok(css.indexOf('transition: stroke 600ms ease') !== -1, 'stroke transition present');
-  assert.ok(css.indexOf('[data-wt-hide-waiting]') !== -1, 'hide-waiting CSS rule present');
-  assert.ok(css.indexOf('aui_response-loading') !== -1, 'hides response-loading slot');
-  assert.ok(css.indexOf('aui_turn-activity') !== -1, 'hides turn-activity slot');
+  assert.equal(css.indexOf('data-slot'), -1, 'no core app markup selectors (catalog rule 8)');
   assert.match(css, /prefers-reduced-motion/);
 });
 
@@ -1176,6 +1193,22 @@ test('SendRing: measures the submit button, paints a ring anchored to itself, cl
     overlay.innerHTML = 'sentinel';
     scheduled(1020);
     assert.equal(overlay.innerHTML, 'sentinel', 'paint is throttled to ~10fps');
+
+    // Portal UI fallback: Stop / Talk buttons are type="button" (no submit button present).
+    const portalStop = Object.freeze({
+      getBoundingClientRect: () => ({ left: 120, top: 210, width: 36, height: 36 })
+    });
+    const portalAnchor = {
+      getBoundingClientRect: () => ({ left: 0, top: 0, width: 0, height: 0 }),
+      parentElement: {
+        querySelector: (sel) => (sel.indexOf('portal-composer-stop') !== -1 ? portalStop : null)
+      }
+    };
+    refs[0].current = portalAnchor;
+    scheduled(1500);
+    assert.match(overlay.innerHTML, /data-size="42"/, 'Portal 36px primary button gets 42px ring');
+    assert.equal(overlay.style.opacity, '1');
+    assert.equal(overlay.style.transform, 'translate(117px,207px)');
 
     // Button gone -> nothing visible.
     const goneAnchor = {

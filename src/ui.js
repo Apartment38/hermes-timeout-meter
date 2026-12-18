@@ -114,9 +114,9 @@ const WT_UI = (function () {
     }
 
     function colorSelectInfo(value) {
-      var raw = str(value);
+      var raw = str(value).trim();
       var low = raw.toLowerCase();
-      var isToken = tokens().indexOf(raw) !== -1;
+      var isToken = tokens().indexOf(low) !== -1;
       var isNamedHex = false;
       for (var k = 0; k < ACCENT_COLORS.length; k += 1) {
         if (ACCENT_COLORS[k].value === low) { isNamedHex = true; break; }
@@ -130,7 +130,7 @@ const WT_UI = (function () {
         options = [jsx('option', { key: 'o-custom', value: '', children: 'custom' })].concat(options);
       }
       return {
-        selectValue: isToken ? raw : isNamedHex ? low : '',
+        selectValue: isToken ? low : isNamedHex ? low : '',
         options: options
       };
     }
@@ -247,7 +247,7 @@ const WT_UI = (function () {
       return markup;
     }
 
-    function ringMarkup(size, stroke, fraction, color, animate, anim, isWaiting) {
+    function ringMarkup(size, stroke, fraction, color, animate, anim, isWaiting, scope) {
       if (typeof CORE.ringSvg !== 'function') return '';
       try {
         var indeterminate = fraction === null || fraction === undefined;
@@ -260,7 +260,8 @@ const WT_UI = (function () {
             stroke: stroke,
             anim: anim,
             color: color,
-            phase: (Date.now() % cycleMs) / cycleMs
+            phase: (Date.now() % cycleMs) / cycleMs,
+            scope: scope
           });
           return safeSvg(out);
         }
@@ -1109,7 +1110,6 @@ const WT_UI = (function () {
                   switchRow('showChipDismiss', 'Dismiss button', 'Close button (×) on the right side of the chip', true)
                 ]
               }),
-              switchRow('hideWaitingMessage', 'Hide waiting notice', 'Hide "Waiting for <model>" from the chat transcript'),
               jsx('div', {
                 key: 'timeout',
                 'data-wt-clarify-section': true,
@@ -1326,9 +1326,10 @@ const WT_UI = (function () {
         animStroke,
         info.fraction,
         chipColor,
-        info.fraction === null,
+        true,
         chipAnim,
-        !isIdle && info.fraction !== null
+        !isIdle && info.fraction !== null,
+        'chip'
       );
 
       var animSide = model.chipAnimSide === 'left' || model.chipAnimSide === 'center' ? model.chipAnimSide : 'right';
@@ -1621,7 +1622,8 @@ const WT_UI = (function () {
           l.color || rawColorFor(useSlots, 1),
           true,
           useAnim,
-          false
+          false,
+          'prev-' + l.kind
         );
       }
 
@@ -1807,7 +1809,13 @@ const WT_UI = (function () {
           if (!a || !a.parentElement) return null;
           var btn = null;
           try {
-            btn = a.parentElement.querySelector('button[type="submit"]');
+            // Classic / non-empty Portal submit button first; on Portal UI the
+            // primary circle is type="button" while busy (.portal-composer-stop)
+            // or when the input is empty (.portal-composer-talk).
+            btn = a.parentElement.querySelector('button[type="submit"]') ||
+              a.parentElement.querySelector(
+                'button.portal-composer-send, button.portal-composer-stop, button.portal-composer-talk'
+              );
           } catch (e) {
             btn = null;
           }
@@ -1835,7 +1843,7 @@ const WT_UI = (function () {
           var live = liveRef.current || { fraction: null, color: 'var(--ui-accent)', animate: true, anim: 'marching-ring', isIdle: false };
           if (live.isIdle && live.anim === 'none') { hide(); return; }
           var size = Math.max(8, Math.round(rect.height) + 6);
-          var svg = ringMarkup(size, 3, live.fraction, live.color, true, live.anim, !live.isIdle && live.fraction !== null);
+          var svg = ringMarkup(size, 3, live.fraction, live.color, true, live.anim, !live.isIdle && live.fraction !== null, 'send');
           if (!svg) { hide(); return; }
           // Safe: `svg` comes from CORE.ringSvg, which validates colour/geometry via
           // resolveColor, and safeSvg() additionally refuses <script>/on*/javascript:.
@@ -1959,10 +1967,6 @@ const WT_UI = (function () {
       '[data-wt-ring] circle,',
       '[data-wt-ring-overlay] circle{transition: stroke 600ms ease}',
       '[data-wt-chip] [data-wt-dismiss]:hover{color:var(--ui-text-primary)}',
-      // Hide core waiting rows when the plugin's hideWaitingMessage toggle is on.
-      // The body data attribute is managed by host.js syncHideStyle().
-      '[data-wt-hide-waiting] [data-slot="aui_response-loading"],',
-      '[data-wt-hide-waiting] [data-slot="aui_turn-activity"]{display:none!important}',
       '@media (prefers-reduced-motion: reduce){',
       '  [data-wt-ring] circle,',
       '  [data-wt-ring-overlay] circle{transition:none!important}',

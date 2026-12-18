@@ -146,7 +146,6 @@ const html = `<!doctype html><meta charset="utf-8"><title>Hermes Timeout Meter p
        font-size:16px;line-height:32px;text-align:center}
   /* real component math: size = button height + 6, offset -3 on both axes */
   .overlay{position:absolute;top:-3px;left:-3px;pointer-events:none}
-  .spin row{display:flex}
 </style>
 <h1>Hermes Timeout Meter — rendered from src/core.js + src/ui.js</h1>
 <div style="color:var(--ui-text-secondary)">Ring starts full; its clockwise end retreats toward 12 o'clock. Colour is the band for the remaining fraction.</div>

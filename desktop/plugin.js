@@ -1,5 +1,5 @@
 // hermes-timeout-meter — generated bundle. Do not edit; edit src/ and run build.mjs.
-import { atom, useValue, computed, PALETTE_AREA, COMPOSER_AREAS, host } from '@hermes/plugin-sdk';
+import { atom, useValue, PALETTE_AREA, COMPOSER_AREAS, host } from '@hermes/plugin-sdk';
 import { useRef, useEffect } from 'react';
 import { jsx } from 'react/jsx-runtime';
 
@@ -398,12 +398,12 @@ const WT_CORE = (() => {
   }
 
   /** Render one of the 5 glowing plasma / mist orb indicators. */
-  function renderOrbAnim(out, anim, size, color, phase) {
+  function renderOrbAnim(out, anim, size, color, phase, scope) {
     const c = size / 2;
     const orbR = size * 0.39;
     const t = phase * 2 * Math.PI;
     const deg = phase * 360;
-    const uid = anim + '-' + Math.round(size);
+    const uid = anim + '-' + Math.round(size) + (scope ? '-' + scope : '');
     const clipId = 'wt-c-' + uid;
     const blurSoftId = 'wt-b-' + uid;
     const blurFineId = 'wt-bs-' + uid;
@@ -642,12 +642,22 @@ const WT_CORE = (() => {
     }
   }
 
+  const SCOPE_RE = /^[a-z0-9-]+$/i;
+
+  function cleanScope(value) {
+    if (typeof value !== 'string') return '';
+    const v = value.trim();
+    return SCOPE_RE.test(v) ? v.slice(0, 24) : '';
+  }
+
   /**
-   * workingSvg({ size, stroke, anim, color, trackColor, phase })
+   * workingSvg({ size, stroke, anim, color, trackColor, phase, scope })
    * Returns SVG markup for the selected working (indeterminate) animation.
    * `phase` is a 0..1 value for the current position within one animation cycle,
    * so the animation can be driven by the host clock instead of CSS keyframes
    * (used when the caller passes a phase — no <style> emitted in that case).
+   * `scope` (optional alphanumeric id) disambiguates SVG `<defs>` ids when
+   * multiple orb animations are mounted at the same size in one document.
    * Every geometry input is clamped; every colour goes through the guard.
    */
   function workingSvg(opts) {
@@ -658,6 +668,7 @@ const WT_CORE = (() => {
     const stroke = clampNum(o.stroke, 0.5, size / 2, strokeFallback);
     const color = resolveColor(o.color);
     const track = resolveTrackColor(o.trackColor);
+    const scope = cleanScope(o.scope);
     const hasPhase = o.phase !== undefined && o.phase !== null && isFiniteNumber(o.phase);
     const phase = hasPhase ? ((o.phase % 1) + 1) % 1 : 0;
     const animate = o.animate !== false;
@@ -759,20 +770,22 @@ const WT_CORE = (() => {
             '</style>'
         );
       }
+      const bounceAmp = Math.max(1.5, size * 0.14);
       [0, 1, 2].forEach(function (i) {
-        var delay = hasPhase ? (-circ * i / 3) : 0;
         var cls = !hasPhase ? ['wt-b1', 'wt-b2', 'wt-b3'][i] : '';
+        var wave = hasPhase ? (Math.sin(phase * 2 * Math.PI - i * 2.094) * 0.5 + 0.5) : 0;
+        var cy = hasPhase ? (midY + bounceAmp * 0.5 - bounceAmp * wave) : midY;
         out.push(
           '<circle class="' + cls + '" cx="' + num(size / 2 - spacing + i * spacing) +
-            '" cy="' + num(midY) + '" r="' + num(dotR) + '" fill="' + dotC + '"' +
-            (hasPhase ? ' opacity="' + num(0.3 + 0.7 * (Math.sin(phase * 2 * Math.PI + i * 2.094) * 0.5 + 0.5)) + '"' : '') +
+            '" cy="' + num(cy) + '" r="' + num(dotR) + '" fill="' + dotC + '"' +
+            (hasPhase ? ' opacity="' + num(0.45 + 0.55 * wave) + '"' : '') +
             ' stroke="none"/>'
         );
       });
     } else if (anim.indexOf('grid-') === 0) {
       renderGridAnim(out, anim, size, color, track, phase);
     } else if (anim.indexOf('orb-') === 0) {
-      renderOrbAnim(out, anim, size, color, phase);
+      renderOrbAnim(out, anim, size, color, phase, scope);
     } else if (anim.indexOf('dots-') === 0) {
       renderDotsAnim(out, anim, size, color, phase);
     }
@@ -1074,9 +1087,9 @@ const WT_UI = (function () {
     }
 
     function colorSelectInfo(value) {
-      var raw = str(value);
+      var raw = str(value).trim();
       var low = raw.toLowerCase();
-      var isToken = tokens().indexOf(raw) !== -1;
+      var isToken = tokens().indexOf(low) !== -1;
       var isNamedHex = false;
       for (var k = 0; k < ACCENT_COLORS.length; k += 1) {
         if (ACCENT_COLORS[k].value === low) { isNamedHex = true; break; }
@@ -1090,7 +1103,7 @@ const WT_UI = (function () {
         options = [jsx('option', { key: 'o-custom', value: '', children: 'custom' })].concat(options);
       }
       return {
-        selectValue: isToken ? raw : isNamedHex ? low : '',
+        selectValue: isToken ? low : isNamedHex ? low : '',
         options: options
       };
     }
@@ -1207,7 +1220,7 @@ const WT_UI = (function () {
       return markup;
     }
 
-    function ringMarkup(size, stroke, fraction, color, animate, anim, isWaiting) {
+    function ringMarkup(size, stroke, fraction, color, animate, anim, isWaiting, scope) {
       if (typeof CORE.ringSvg !== 'function') return '';
       try {
         var indeterminate = fraction === null || fraction === undefined;
@@ -1220,7 +1233,8 @@ const WT_UI = (function () {
             stroke: stroke,
             anim: anim,
             color: color,
-            phase: (Date.now() % cycleMs) / cycleMs
+            phase: (Date.now() % cycleMs) / cycleMs,
+            scope: scope
           });
           return safeSvg(out);
         }
@@ -2069,7 +2083,6 @@ const WT_UI = (function () {
                   switchRow('showChipDismiss', 'Dismiss button', 'Close button (×) on the right side of the chip', true)
                 ]
               }),
-              switchRow('hideWaitingMessage', 'Hide waiting notice', 'Hide "Waiting for <model>" from the chat transcript'),
               jsx('div', {
                 key: 'timeout',
                 'data-wt-clarify-section': true,
@@ -2286,9 +2299,10 @@ const WT_UI = (function () {
         animStroke,
         info.fraction,
         chipColor,
-        info.fraction === null,
+        true,
         chipAnim,
-        !isIdle && info.fraction !== null
+        !isIdle && info.fraction !== null,
+        'chip'
       );
 
       var animSide = model.chipAnimSide === 'left' || model.chipAnimSide === 'center' ? model.chipAnimSide : 'right';
@@ -2581,7 +2595,8 @@ const WT_UI = (function () {
           l.color || rawColorFor(useSlots, 1),
           true,
           useAnim,
-          false
+          false,
+          'prev-' + l.kind
         );
       }
 
@@ -2767,7 +2782,13 @@ const WT_UI = (function () {
           if (!a || !a.parentElement) return null;
           var btn = null;
           try {
-            btn = a.parentElement.querySelector('button[type="submit"]');
+            // Classic / non-empty Portal submit button first; on Portal UI the
+            // primary circle is type="button" while busy (.portal-composer-stop)
+            // or when the input is empty (.portal-composer-talk).
+            btn = a.parentElement.querySelector('button[type="submit"]') ||
+              a.parentElement.querySelector(
+                'button.portal-composer-send, button.portal-composer-stop, button.portal-composer-talk'
+              );
           } catch (e) {
             btn = null;
           }
@@ -2795,7 +2816,7 @@ const WT_UI = (function () {
           var live = liveRef.current || { fraction: null, color: 'var(--ui-accent)', animate: true, anim: 'marching-ring', isIdle: false };
           if (live.isIdle && live.anim === 'none') { hide(); return; }
           var size = Math.max(8, Math.round(rect.height) + 6);
-          var svg = ringMarkup(size, 3, live.fraction, live.color, true, live.anim, !live.isIdle && live.fraction !== null);
+          var svg = ringMarkup(size, 3, live.fraction, live.color, true, live.anim, !live.isIdle && live.fraction !== null, 'send');
           if (!svg) { hide(); return; }
           // Safe: `svg` comes from CORE.ringSvg, which validates colour/geometry via
           // resolveColor, and safeSvg() additionally refuses <script>/on*/javascript:.
@@ -2919,10 +2940,6 @@ const WT_UI = (function () {
       '[data-wt-ring] circle,',
       '[data-wt-ring-overlay] circle{transition: stroke 600ms ease}',
       '[data-wt-chip] [data-wt-dismiss]:hover{color:var(--ui-text-primary)}',
-      // Hide core waiting rows when the plugin's hideWaitingMessage toggle is on.
-      // The body data attribute is managed by host.js syncHideStyle().
-      '[data-wt-hide-waiting] [data-slot="aui_response-loading"],',
-      '[data-wt-hide-waiting] [data-slot="aui_turn-activity"]{display:none!important}',
       '@media (prefers-reduced-motion: reduce){',
       '  [data-wt-ring] circle,',
       '  [data-wt-ring-overlay] circle{transition:none!important}',
@@ -2978,9 +2995,6 @@ const WT_HOST = (() => {
     // settings page shows the value and the command that changes it. This
     // constant is only the fallback for when no config read answers.
     timeoutSec: 600,
-    // Hide the core "Waiting for <model>" message from the chat transcript
-    // (data-slot="aui_response-loading" and aui_turn-activity rows).
-    hideWaitingMessage: false,
     // Animation preset + overlay colour for the working (busy/thinking) state.
     workingAnim: 'marching-ring',
     workingColor: 'accent',
@@ -3054,6 +3068,16 @@ const WT_HOST = (() => {
     return fallback || 'accent';
   }
 
+  function isNumericSetting(value) {
+    return value !== null && value !== undefined && value !== '' && typeof value !== 'boolean' && Number.isFinite(Number(value));
+  }
+
+  function cleanSlots(list, fallback) {
+    const fb = Array.isArray(fallback) && fallback.length === 4 ? fallback : DEFAULT_SETTINGS.slots;
+    if (!Array.isArray(list) || list.length !== 4) return fb.slice();
+    return [0, 1, 2, 3].map((i) => cleanColor(list[i], fb[i]));
+  }
+
   function cloneSettings(input, core) {
     const base = input && typeof input === 'object' ? input : {};
     const workingTable = core && core.WORKING_ANIMS ? core.WORKING_ANIMS : null;
@@ -3067,34 +3091,31 @@ const WT_HOST = (() => {
           : !workingTable || Object.prototype.hasOwnProperty.call(workingTable, base.idleAnim)));
     const validWaiting = typeof base.waitingAnim === 'string' && base.waitingAnim &&
       (!waitingTable || Object.prototype.hasOwnProperty.call(waitingTable, base.waitingAnim));
+    const slots = cleanSlots(base.slots, DEFAULT_SETTINGS.slots);
+    const sendSlots = Array.isArray(base.sendSlots) && base.sendSlots.length === 4
+      ? cleanSlots(base.sendSlots, DEFAULT_SETTINGS.sendSlots)
+      : slots.slice();
     return {
       enabled: base.enabled !== false,
       chatChip: base.chatChip !== false,
       sendRing: base.sendRing !== false,
       preset: typeof base.preset === 'string' ? base.preset : DEFAULT_SETTINGS.preset,
-      slots: Array.isArray(base.slots) && base.slots.length === 4
-        ? base.slots.slice(0, 4)
-        : DEFAULT_SETTINGS.slots.slice(),
+      slots: slots,
       // Older stored settings have no send-ring keys: start the send ring from
       // the waiting ring's current preset/slots so its look does not jump.
       sendPreset: typeof base.sendPreset === 'string'
         ? base.sendPreset
         : (typeof base.preset === 'string' ? base.preset : DEFAULT_SETTINGS.sendPreset),
-      sendSlots: Array.isArray(base.sendSlots) && base.sendSlots.length === 4
-        ? base.sendSlots.slice(0, 4)
-        : (Array.isArray(base.slots) && base.slots.length === 4
-          ? base.slots.slice(0, 4)
-          : DEFAULT_SETTINGS.sendSlots.slice()),
-      timeoutSec: Number.isFinite(Number(base.timeoutSec))
+      sendSlots: sendSlots,
+      timeoutSec: isNumericSetting(base.timeoutSec)
         ? Math.min(Math.max(Number(base.timeoutSec), 0), 86400)
         : DEFAULT_SETTINGS.timeoutSec,
-      hideWaitingMessage: base.hideWaitingMessage === true,
       workingAnim: validWorking ? base.workingAnim : DEFAULT_SETTINGS.workingAnim,
       workingColor: cleanColor(base.workingColor, DEFAULT_SETTINGS.workingColor),
       idleAnim: validIdle ? base.idleAnim : DEFAULT_SETTINGS.idleAnim,
       idleColor: cleanColor(base.idleColor, DEFAULT_SETTINGS.idleColor),
       waitingAnim: validWaiting ? base.waitingAnim : DEFAULT_SETTINGS.waitingAnim,
-      chipAnimSize: Number.isFinite(Number(base.chipAnimSize))
+      chipAnimSize: isNumericSetting(base.chipAnimSize)
         ? Math.min(Math.max(Math.round(Number(base.chipAnimSize)), 12), 48)
         : DEFAULT_SETTINGS.chipAnimSize,
       chipAnimSide: base.chipAnimSide === 'left' || base.chipAnimSide === 'center' ? base.chipAnimSide : 'right',
@@ -3146,9 +3167,11 @@ const WT_HOST = (() => {
     let ticker = null;
     let poller = null;
     let generic = null;
+    let pollDismissed = null;
     let preview = null;
     let idleDismissed = false;
     let idleStartedAt = null;
+    let styleEl = null;
     const waits = new Map();
     const eventOffs = [];
     const mounts = new Map();
@@ -3368,6 +3391,7 @@ const WT_HOST = (() => {
       if (focus !== lastFocused) {
         lastFocused = focus;
         if (generic && generic.sessionId !== focus) generic = null;
+        if (pollDismissed && pollDismissed.sessionId !== focus) pollDismissed = null;
         if (preview && preview.sessionId !== focus) preview = null;
         idleDismissed = false;
         idleStartedAt = null;
@@ -3410,7 +3434,8 @@ const WT_HOST = (() => {
         clarifyStatus: current.clarifyStatus || null,
       };
       if (current.wait !== next.wait || current.model !== next.model) store.set(next);
-      ensureTicker(!!wait);
+      const shouldTick = !!wait && (activeSettings.enabled !== false || wait.source === 'preview');
+      ensureTicker(shouldTick);
       return next;
     }
 
@@ -3427,8 +3452,10 @@ const WT_HOST = (() => {
       }
       const active = pickActive();
       if (active && active.source === 'event') waits.delete(active.promptId);
-      else if (active && active.source === 'poll') generic = null;
-      else if (active && active.source === 'idle') idleDismissed = true;
+      else if (active && active.source === 'poll') {
+        pollDismissed = { sessionId: active.sessionId, kind: active.kind };
+        generic = null;
+      } else if (active && active.source === 'idle') idleDismissed = true;
       publish();
     }
 
@@ -3535,6 +3562,8 @@ const WT_HOST = (() => {
     }
 
     function pollOnce() {
+      const s = readState().settings || DEFAULT_SETTINGS;
+      if (!s.enabled || (!s.chatChip && !s.sendRing)) return Promise.resolve(null);
       const focus = focusedId();
       if (!focus) return Promise.resolve(null);
       // Only an event-derived wait outranks the poll: it carries a real deadline.
@@ -3555,7 +3584,7 @@ const WT_HOST = (() => {
       }
       return Promise.resolve(req)
         .then((res) => {
-          if (disposed) return null;
+          if (disposed || focusedId() !== focus) return null;
           const sessions = res && Array.isArray(res.sessions) ? res.sessions : [];
           const row = sessions.filter((s) => s && String(s.id) === focus)[0] || null;
           const status = row ? String(row.status) : '';
@@ -3563,39 +3592,50 @@ const WT_HOST = (() => {
           const busy = status === 'working';
 
           if (waiting) {
-            // A gate with a deadline: full ring, fading counter-clockwise from 12
-            // at one percent per percent of the configured duration.
-            const span = Number((readState().settings || DEFAULT_SETTINGS).timeoutSec) * 1000;
-            if (!generic || generic.sessionId !== focus || generic.kind !== 'gate') {
-              const at = now();
-              generic = {
-                promptId: '__gate__',
-                kind: 'gate',
-                source: 'poll',
-                startedAt: at,
-                endsAt: Number.isFinite(span) && span > 0 ? at + span : null,
-                reason: '',
-                sessionId: focus,
-                choices: null,
-              };
+            if (pollDismissed && pollDismissed.sessionId === focus && pollDismissed.kind === 'gate') {
+              generic = null;
+            } else {
+              if (pollDismissed && pollDismissed.sessionId === focus) pollDismissed = null;
+              // A gate with a deadline: full ring, fading counter-clockwise from 12
+              // at one percent per percent of the configured duration.
+              const span = Number((readState().settings || DEFAULT_SETTINGS).timeoutSec) * 1000;
+              if (!generic || generic.sessionId !== focus || generic.kind !== 'gate') {
+                const at = now();
+                generic = {
+                  promptId: '__gate__',
+                  kind: 'gate',
+                  source: 'poll',
+                  startedAt: at,
+                  endsAt: Number.isFinite(span) && span > 0 ? at + span : null,
+                  reason: '',
+                  sessionId: focus,
+                  choices: null,
+                };
+              }
             }
           } else if (busy) {
-            // A live turn. An approval never leaves this state, so this is the only
-            // way to show anything for one: spin, no deadline, no action needed.
-            if (!generic || generic.sessionId !== focus || generic.kind !== 'busy') {
-              generic = {
-                promptId: '__busy__',
-                kind: 'busy',
-                source: 'poll',
-                startedAt: now(),
-                endsAt: null,
-                reason: '',
-                sessionId: focus,
-                choices: null,
-              };
+            if (pollDismissed && pollDismissed.sessionId === focus && pollDismissed.kind === 'busy') {
+              generic = null;
+            } else {
+              if (pollDismissed && pollDismissed.sessionId === focus) pollDismissed = null;
+              // A live turn. An approval never leaves this state, so this is the only
+              // way to show anything for one: spin, no deadline, no action needed.
+              if (!generic || generic.sessionId !== focus || generic.kind !== 'busy') {
+                generic = {
+                  promptId: '__busy__',
+                  kind: 'busy',
+                  source: 'poll',
+                  startedAt: now(),
+                  endsAt: null,
+                  reason: '',
+                  sessionId: focus,
+                  choices: null,
+                };
+              }
             }
-          } else if (generic && generic.sessionId === focus) {
-            generic = null;
+          } else {
+            if (pollDismissed && pollDismissed.sessionId === focus) pollDismissed = null;
+            if (generic && generic.sessionId === focus) generic = null;
           }
           publish();
           return readState();
@@ -3688,17 +3728,31 @@ const WT_HOST = (() => {
       });
     }
 
-    function syncHideStyle() {
+    function mountStyle() {
+      if (styleEl || !isFn(ui.STYLE)) return;
       try {
-        var s = started ? readState().settings || DEFAULT_SETTINGS : DEFAULT_SETTINGS;
-        if (typeof document !== 'undefined' && document.body) {
-          if (s.hideWaitingMessage) {
-            document.body.dataset.wtHideWaiting = 'true';
-          } else {
-            delete document.body.dataset.wtHideWaiting;
-          }
+        if (typeof document === 'undefined' || !document.head || !isFn(document.createElement)) return;
+        const node = ui.STYLE();
+        const css = node && node.props && node.props.dangerouslySetInnerHTML && node.props.dangerouslySetInnerHTML.__html;
+        if (typeof css !== 'string' || !css) return;
+        const el = document.createElement('style');
+        if (isFn(el.setAttribute)) el.setAttribute('data-wt-style', 'hermes-timeout-meter');
+        el.textContent = css;
+        if (isFn(document.head.append)) document.head.append(el);
+        else if (isFn(document.head.appendChild)) document.head.appendChild(el);
+        styleEl = el;
+      } catch (e) { /* best effort */ }
+    }
+
+    function unmountStyle() {
+      if (!styleEl) return;
+      try {
+        if (isFn(styleEl.remove)) styleEl.remove();
+        else if (styleEl.parentNode && isFn(styleEl.parentNode.removeChild)) {
+          styleEl.parentNode.removeChild(styleEl);
         }
       } catch (e) { /* best effort */ }
+      styleEl = null;
     }
 
     function reconcile() {
@@ -3723,7 +3777,6 @@ const WT_HOST = (() => {
           render: live(ringView),
         });
       }
-      syncHideStyle();
     }
 
     function setSettings(patch) {
@@ -4003,11 +4056,6 @@ const WT_HOST = (() => {
         'Hermes Timeout Meter: toggle send ring',
         () => toggleFlag('sendRing')
       ));
-      mount('cmd-hide-waiting', 'toggle-hide-waiting', paletteCommand(
-        'toggle-hide-waiting',
-        'Hermes Timeout Meter: toggle hide waiting message',
-        () => toggleFlag('hideWaitingMessage')
-      ));
       mount('cmd-preview', 'preview', paletteCommand(
         'preview',
         'Hermes Timeout Meter: preview a 15s wait',
@@ -4018,6 +4066,7 @@ const WT_HOST = (() => {
     function start() {
       if (started || disposed) return api;
       started = true;
+      mountStyle();
       bindEvents();
       registerSettings();
       registerCommands();
@@ -4056,15 +4105,11 @@ const WT_HOST = (() => {
         }
         settingsPageDisposer = null;
       }
-      // Remove the data attribute that hides core waiting messages.
-      try {
-        if (typeof document !== 'undefined' && document.body) {
-          delete document.body.dataset.wtHideWaiting;
-        }
-      } catch (e) { /* best effort */ }
+      unmountStyle();
       persistSettings(readState().settings);
       waits.clear();
       generic = null;
+      pollDismissed = null;
       preview = null;
     }
 

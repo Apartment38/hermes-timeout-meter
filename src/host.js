@@ -21,9 +21,6 @@ const WT_HOST = (() => {
     // settings page shows the value and the command that changes it. This
     // constant is only the fallback for when no config read answers.
     timeoutSec: 600,
-    // Hide the core "Waiting for <model>" message from the chat transcript
-    // (data-slot="aui_response-loading" and aui_turn-activity rows).
-    hideWaitingMessage: false,
     // Animation preset + overlay colour for the working (busy/thinking) state.
     workingAnim: 'marching-ring',
     workingColor: 'accent',
@@ -97,6 +94,16 @@ const WT_HOST = (() => {
     return fallback || 'accent';
   }
 
+  function isNumericSetting(value) {
+    return value !== null && value !== undefined && value !== '' && typeof value !== 'boolean' && Number.isFinite(Number(value));
+  }
+
+  function cleanSlots(list, fallback) {
+    const fb = Array.isArray(fallback) && fallback.length === 4 ? fallback : DEFAULT_SETTINGS.slots;
+    if (!Array.isArray(list) || list.length !== 4) return fb.slice();
+    return [0, 1, 2, 3].map((i) => cleanColor(list[i], fb[i]));
+  }
+
   function cloneSettings(input, core) {
     const base = input && typeof input === 'object' ? input : {};
     const workingTable = core && core.WORKING_ANIMS ? core.WORKING_ANIMS : null;
@@ -110,34 +117,31 @@ const WT_HOST = (() => {
           : !workingTable || Object.prototype.hasOwnProperty.call(workingTable, base.idleAnim)));
     const validWaiting = typeof base.waitingAnim === 'string' && base.waitingAnim &&
       (!waitingTable || Object.prototype.hasOwnProperty.call(waitingTable, base.waitingAnim));
+    const slots = cleanSlots(base.slots, DEFAULT_SETTINGS.slots);
+    const sendSlots = Array.isArray(base.sendSlots) && base.sendSlots.length === 4
+      ? cleanSlots(base.sendSlots, DEFAULT_SETTINGS.sendSlots)
+      : slots.slice();
     return {
       enabled: base.enabled !== false,
       chatChip: base.chatChip !== false,
       sendRing: base.sendRing !== false,
       preset: typeof base.preset === 'string' ? base.preset : DEFAULT_SETTINGS.preset,
-      slots: Array.isArray(base.slots) && base.slots.length === 4
-        ? base.slots.slice(0, 4)
-        : DEFAULT_SETTINGS.slots.slice(),
+      slots: slots,
       // Older stored settings have no send-ring keys: start the send ring from
       // the waiting ring's current preset/slots so its look does not jump.
       sendPreset: typeof base.sendPreset === 'string'
         ? base.sendPreset
         : (typeof base.preset === 'string' ? base.preset : DEFAULT_SETTINGS.sendPreset),
-      sendSlots: Array.isArray(base.sendSlots) && base.sendSlots.length === 4
-        ? base.sendSlots.slice(0, 4)
-        : (Array.isArray(base.slots) && base.slots.length === 4
-          ? base.slots.slice(0, 4)
-          : DEFAULT_SETTINGS.sendSlots.slice()),
-      timeoutSec: Number.isFinite(Number(base.timeoutSec))
+      sendSlots: sendSlots,
+      timeoutSec: isNumericSetting(base.timeoutSec)
         ? Math.min(Math.max(Number(base.timeoutSec), 0), 86400)
         : DEFAULT_SETTINGS.timeoutSec,
-      hideWaitingMessage: base.hideWaitingMessage === true,
       workingAnim: validWorking ? base.workingAnim : DEFAULT_SETTINGS.workingAnim,
       workingColor: cleanColor(base.workingColor, DEFAULT_SETTINGS.workingColor),
       idleAnim: validIdle ? base.idleAnim : DEFAULT_SETTINGS.idleAnim,
       idleColor: cleanColor(base.idleColor, DEFAULT_SETTINGS.idleColor),
       waitingAnim: validWaiting ? base.waitingAnim : DEFAULT_SETTINGS.waitingAnim,
-      chipAnimSize: Number.isFinite(Number(base.chipAnimSize))
+      chipAnimSize: isNumericSetting(base.chipAnimSize)
         ? Math.min(Math.max(Math.round(Number(base.chipAnimSize)), 12), 48)
         : DEFAULT_SETTINGS.chipAnimSize,
       chipAnimSide: base.chipAnimSide === 'left' || base.chipAnimSide === 'center' ? base.chipAnimSide : 'right',
@@ -189,9 +193,11 @@ const WT_HOST = (() => {
     let ticker = null;
     let poller = null;
     let generic = null;
+    let pollDismissed = null;
     let preview = null;
     let idleDismissed = false;
     let idleStartedAt = null;
+    let styleEl = null;
     const waits = new Map();
     const eventOffs = [];
     const mounts = new Map();
@@ -411,6 +417,7 @@ const WT_HOST = (() => {
       if (focus !== lastFocused) {
         lastFocused = focus;
         if (generic && generic.sessionId !== focus) generic = null;
+        if (pollDismissed && pollDismissed.sessionId !== focus) pollDismissed = null;
         if (preview && preview.sessionId !== focus) preview = null;
         idleDismissed = false;
         idleStartedAt = null;
@@ -453,7 +460,8 @@ const WT_HOST = (() => {
         clarifyStatus: current.clarifyStatus || null,
       };
       if (current.wait !== next.wait || current.model !== next.model) store.set(next);
-      ensureTicker(!!wait);
+      const shouldTick = !!wait && (activeSettings.enabled !== false || wait.source === 'preview');
+      ensureTicker(shouldTick);
       return next;
     }
 
@@ -470,8 +478,10 @@ const WT_HOST = (() => {
       }
       const active = pickActive();
       if (active && active.source === 'event') waits.delete(active.promptId);
-      else if (active && active.source === 'poll') generic = null;
-      else if (active && active.source === 'idle') idleDismissed = true;
+      else if (active && active.source === 'poll') {
+        pollDismissed = { sessionId: active.sessionId, kind: active.kind };
+        generic = null;
+      } else if (active && active.source === 'idle') idleDismissed = true;
       publish();
     }
 
@@ -578,6 +588,8 @@ const WT_HOST = (() => {
     }
 
     function pollOnce() {
+      const s = readState().settings || DEFAULT_SETTINGS;
+      if (!s.enabled || (!s.chatChip && !s.sendRing)) return Promise.resolve(null);
       const focus = focusedId();
       if (!focus) return Promise.resolve(null);
       // Only an event-derived wait outranks the poll: it carries a real deadline.
@@ -598,7 +610,7 @@ const WT_HOST = (() => {
       }
       return Promise.resolve(req)
         .then((res) => {
-          if (disposed) return null;
+          if (disposed || focusedId() !== focus) return null;
           const sessions = res && Array.isArray(res.sessions) ? res.sessions : [];
           const row = sessions.filter((s) => s && String(s.id) === focus)[0] || null;
           const status = row ? String(row.status) : '';
@@ -606,39 +618,50 @@ const WT_HOST = (() => {
           const busy = status === 'working';
 
           if (waiting) {
-            // A gate with a deadline: full ring, fading counter-clockwise from 12
-            // at one percent per percent of the configured duration.
-            const span = Number((readState().settings || DEFAULT_SETTINGS).timeoutSec) * 1000;
-            if (!generic || generic.sessionId !== focus || generic.kind !== 'gate') {
-              const at = now();
-              generic = {
-                promptId: '__gate__',
-                kind: 'gate',
-                source: 'poll',
-                startedAt: at,
-                endsAt: Number.isFinite(span) && span > 0 ? at + span : null,
-                reason: '',
-                sessionId: focus,
-                choices: null,
-              };
+            if (pollDismissed && pollDismissed.sessionId === focus && pollDismissed.kind === 'gate') {
+              generic = null;
+            } else {
+              if (pollDismissed && pollDismissed.sessionId === focus) pollDismissed = null;
+              // A gate with a deadline: full ring, fading counter-clockwise from 12
+              // at one percent per percent of the configured duration.
+              const span = Number((readState().settings || DEFAULT_SETTINGS).timeoutSec) * 1000;
+              if (!generic || generic.sessionId !== focus || generic.kind !== 'gate') {
+                const at = now();
+                generic = {
+                  promptId: '__gate__',
+                  kind: 'gate',
+                  source: 'poll',
+                  startedAt: at,
+                  endsAt: Number.isFinite(span) && span > 0 ? at + span : null,
+                  reason: '',
+                  sessionId: focus,
+                  choices: null,
+                };
+              }
             }
           } else if (busy) {
-            // A live turn. An approval never leaves this state, so this is the only
-            // way to show anything for one: spin, no deadline, no action needed.
-            if (!generic || generic.sessionId !== focus || generic.kind !== 'busy') {
-              generic = {
-                promptId: '__busy__',
-                kind: 'busy',
-                source: 'poll',
-                startedAt: now(),
-                endsAt: null,
-                reason: '',
-                sessionId: focus,
-                choices: null,
-              };
+            if (pollDismissed && pollDismissed.sessionId === focus && pollDismissed.kind === 'busy') {
+              generic = null;
+            } else {
+              if (pollDismissed && pollDismissed.sessionId === focus) pollDismissed = null;
+              // A live turn. An approval never leaves this state, so this is the only
+              // way to show anything for one: spin, no deadline, no action needed.
+              if (!generic || generic.sessionId !== focus || generic.kind !== 'busy') {
+                generic = {
+                  promptId: '__busy__',
+                  kind: 'busy',
+                  source: 'poll',
+                  startedAt: now(),
+                  endsAt: null,
+                  reason: '',
+                  sessionId: focus,
+                  choices: null,
+                };
+              }
             }
-          } else if (generic && generic.sessionId === focus) {
-            generic = null;
+          } else {
+            if (pollDismissed && pollDismissed.sessionId === focus) pollDismissed = null;
+            if (generic && generic.sessionId === focus) generic = null;
           }
           publish();
           return readState();
@@ -731,17 +754,31 @@ const WT_HOST = (() => {
       });
     }
 
-    function syncHideStyle() {
+    function mountStyle() {
+      if (styleEl || !isFn(ui.STYLE)) return;
       try {
-        var s = started ? readState().settings || DEFAULT_SETTINGS : DEFAULT_SETTINGS;
-        if (typeof document !== 'undefined' && document.body) {
-          if (s.hideWaitingMessage) {
-            document.body.dataset.wtHideWaiting = 'true';
-          } else {
-            delete document.body.dataset.wtHideWaiting;
-          }
+        if (typeof document === 'undefined' || !document.head || !isFn(document.createElement)) return;
+        const node = ui.STYLE();
+        const css = node && node.props && node.props.dangerouslySetInnerHTML && node.props.dangerouslySetInnerHTML.__html;
+        if (typeof css !== 'string' || !css) return;
+        const el = document.createElement('style');
+        if (isFn(el.setAttribute)) el.setAttribute('data-wt-style', 'hermes-timeout-meter');
+        el.textContent = css;
+        if (isFn(document.head.append)) document.head.append(el);
+        else if (isFn(document.head.appendChild)) document.head.appendChild(el);
+        styleEl = el;
+      } catch (e) { /* best effort */ }
+    }
+
+    function unmountStyle() {
+      if (!styleEl) return;
+      try {
+        if (isFn(styleEl.remove)) styleEl.remove();
+        else if (styleEl.parentNode && isFn(styleEl.parentNode.removeChild)) {
+          styleEl.parentNode.removeChild(styleEl);
         }
       } catch (e) { /* best effort */ }
+      styleEl = null;
     }
 
     function reconcile() {
@@ -766,7 +803,6 @@ const WT_HOST = (() => {
           render: live(ringView),
         });
       }
-      syncHideStyle();
     }
 
     function setSettings(patch) {
@@ -1046,11 +1082,6 @@ const WT_HOST = (() => {
         'Hermes Timeout Meter: toggle send ring',
         () => toggleFlag('sendRing')
       ));
-      mount('cmd-hide-waiting', 'toggle-hide-waiting', paletteCommand(
-        'toggle-hide-waiting',
-        'Hermes Timeout Meter: toggle hide waiting message',
-        () => toggleFlag('hideWaitingMessage')
-      ));
       mount('cmd-preview', 'preview', paletteCommand(
         'preview',
         'Hermes Timeout Meter: preview a 15s wait',
@@ -1061,6 +1092,7 @@ const WT_HOST = (() => {
     function start() {
       if (started || disposed) return api;
       started = true;
+      mountStyle();
       bindEvents();
       registerSettings();
       registerCommands();
@@ -1099,15 +1131,11 @@ const WT_HOST = (() => {
         }
         settingsPageDisposer = null;
       }
-      // Remove the data attribute that hides core waiting messages.
-      try {
-        if (typeof document !== 'undefined' && document.body) {
-          delete document.body.dataset.wtHideWaiting;
-        }
-      } catch (e) { /* best effort */ }
+      unmountStyle();
       persistSettings(readState().settings);
       waits.clear();
       generic = null;
+      pollDismissed = null;
       preview = null;
     }
 

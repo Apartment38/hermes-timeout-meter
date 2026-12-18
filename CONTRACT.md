@@ -53,15 +53,10 @@ Constraints that shape everything:
 - **No deadline** (unlimited clarify, or generic password wait): do NOT fake a countdown. Ring
   stays full with a slow indeterminate march (animated dash offset) and shows **elapsed** time.
 - **Placements** (independently toggleable, both default ON):
-  - `chatChip`: a compact chip in `COMPOSER_AREAS.top` showing a label, the reason, mono time, and
-    a mini ring.
-  - `sendRing`: a ring drawn AROUND the composer's send button.
-- **Waiting message control** (default OFF):
-  - `hideWaitingMessage`: when ON, injects CSS (`display:none!important`) that hides the core
-    "Waiting for &lt;model&gt;" status row from the chat transcript by targeting
-    `[data-slot="aui_response-loading"]` and `[data-slot="aui_turn-activity"]`. The toggle is
-    applied via a `data-wt-hide-waiting` attribute on `document.body`, so the hiding rule is
-    unregistered when the plugin stops and never touches core code.
+  - `chatChip`: a compact chip in `COMPOSER_AREAS.top` showing a tone dot, status label,
+    the reason, mono time, an animated ring/indicator (12–48px, left/center/right), and a
+    dismiss button, with per-state timer toggles and per-element show/hide toggles.
+  - `sendRing`: a ring drawn AROUND the composer's primary action button.
 - **Animation selectors** (three dropdowns in Settings):
   - `workingAnim`: loading animation shown when the agent is busy/thinking (indeterminate
     state), tinted by `workingColor` (token or `#rrggbb`). Options: `marching-ring`
@@ -131,10 +126,11 @@ apply `resolveColor` to `color` and `trackColor` itself, and reject any non-nume
 by clamping to sane bounds. Never interpolate a raw settings string into markup.
 
 `chipText(wait, nowMs)` reads a `wait` shaped
-`{ kind:'clarify'|'approval'|'generic', startedAt, endsAt|null, reason }`.
-- title: `Waiting on you` / `Approval needed` / `Clarify question` per kind.
+`{ kind:'clarify'|'approval'|'generic'|'gate'|'busy'|'idle', startedAt, endsAt|null, reason }`.
+- title: `Waiting on you` / `Approval needed` / `Working` / `Idle` per kind.
 - detail: reason or `''`.
-- time: remaining `formatClock` when `endsAt`, else `'waiting ' + formatClock(elapsed)`.
+- time: `''` for `idle`, remaining `formatClock` when `endsAt`, `formatClock(elapsed)` for `busy`,
+  else `'waiting ' + formatClock(elapsed)`.
 - tone: `'danger'` when fraction <= 0.25, `'warn'` <= 0.5, else `'ok'`.
 
 ## `src/ui.js`: `WT_UI = WT_UI.create(deps)`
@@ -152,7 +148,11 @@ by clamping to sane bounds. Never interpolate a raw settings string into markup.
     (`SendRingPreview`), its own preset row and four band-colour controls; collapsed
     and greyed out (`display:none`, reduced opacity, `aria-disabled`) while
     `sendRing` is off
-  - a `Test 15s wait` button
+  - `Test 15s wait` and `Test 15s working` buttons
+  - chip layout controls (`chipAnimSide`, `chipAnimSize`, `chipTimerSide`), per-state timer
+    switches (`showWaitingTimer`, `showWorkingTimer`, `showIdleTimer`), and per-element
+    visibility switches (`showChipDot`, `showChipStatus`, `showChipDetail`, `showChipAnim`,
+    `showChipDismiss`)
   - the clarify timeout: the real `agent.clarify_timeout` read back from Hermes
     config (host-supplied via `clarifyTimeout`/`clarifyStatus` props) displayed
     read-only, with the `hermes config set agent.clarify_timeout <seconds>` command
@@ -161,16 +161,19 @@ by clamping to sane bounds. Never interpolate a raw settings string into markup.
 
   Use plain elements only: `jsx('div', {...})` etc.
 - `ChatChip({ model })` is a chip with a tone dot, `title`, `detail` (truncated), mono `time`, a
-  mini ring (18px `ringSvg` mounted via `dangerouslySetInnerHTML`), and a dismiss `×` that calls
-  `model.onDismiss`. It uses theme vars only: rounded, subtle border, sits flush.
-- `SendRing({ model })` renders an element that (a) mounts a zero-size anchor span and (b) on mount
-  and via `requestAnimationFrame` while active, finds the send button with
-  `ref.current?.parentElement?.querySelector('button[type="submit"]')`, measures
-  `getBoundingClientRect()`, and renders a `position:fixed; pointer-events:none` SVG ring around
-  it (size = button height + 6). Must not render when `model` is null or `document` is absent
-  (test env). Clean up rAF/ResizeObserver on unmount.
-- `STYLE()` returns a `jsx('style', { dangerouslySetInnerHTML })` tag carrying the keyframes and the
-  `transition: stroke 600ms ease` rule.
+  mini ring (`chipAnimSize`, default 18px, mounted via `dangerouslySetInnerHTML`), and a dismiss
+  `×` that calls `model.onDismiss`. It uses theme vars only: rounded, subtle border, sits flush.
+- `SendRing({ model })` renders an element that (a) mounts a zero-size `position: relative` anchor
+  span and (b) on mount and via `requestAnimationFrame` while active, finds the composer's primary
+  button inside `ref.current?.parentElement` (`button[type="submit"]`, falling back to Portal's
+  `button.portal-composer-send, button.portal-composer-stop, button.portal-composer-talk`),
+  measures `getBoundingClientRect()` relative to the anchor, and renders a
+  `position: absolute; pointer-events: none` SVG ring around it (size = button height + 6). Must
+  not render when `model` is null or `document` is absent (test env). Clean up rAF/ResizeObserver
+  on unmount.
+- `STYLE()` returns a `jsx('style', { dangerouslySetInnerHTML })` tag carrying the keyframes,
+  plugin-scoped `[data-wt-*]` rules, reduced-motion rules, and `transition: stroke 600ms ease`
+  (mounted in `document.head` by `host.js` on `start()` and removed on `stop()`).
 - All three must be safe to call as plain functions in tests. No hook beyond `useState`/`useRef`/
   `useEffect` is allowed; that trio comes from the injected deps and is stubbed in tests.
 
@@ -180,16 +183,18 @@ by clamping to sane bounds. Never interpolate a raw settings string into markup.
 
 `start()`:
 1. Load settings from `ctx.storage.get('settings', DEFAULT_SETTINGS)`.
-   `DEFAULT_SETTINGS = { enabled:true, chatChip:true, sendRing:true, preset:'four',
-   slots:['accent','green','yellow','red'], sendPreset:'four',
-   sendSlots:['accent','green','yellow','red'], timeoutSec:600 }`. `timeoutSec` mirrors
+   `DEFAULT_SETTINGS` includes `enabled`, `chatChip`, `sendRing`, `preset`, `slots`,
+   `sendPreset`, `sendSlots`, `timeoutSec`, `workingAnim`, `workingColor`, `idleAnim`,
+   `idleColor`, `waitingAnim`, `chipAnimSize`, `chipAnimSide`, `chipTimerSide`,
+   `showWaitingTimer`, `showWorkingTimer`, `showIdleTimer`, `showChipDot`,
+   `showChipStatus`, `showChipDetail`, `showChipAnim`, `showChipDismiss`. `timeoutSec` mirrors
    `agent.clarify_timeout`: after registering, resolve it via the plugin's backend
    route (`ctx.rest('/clarify-timeout')`, `dashboard/plugin_api.py`) when present,
    else `config.get` (dedicated `clarify_timeout` key, else `key=full`), and sync
    `timeoutSec` to it. The host only ever reads that value — it never writes
    Hermes config. (Future work: a dedicated core `clarify_timeout` getter in both
    config registries would let the backend route be dropped.)
-2. Build one `atom` holding `{ wait, model, settings }`; a 250 ms interval recomputes `model`
+2. Build one `atom` holding `{ wait, model, settings }`; a 120 ms interval recomputes `model`
    from `wait` (cheap; stop the interval when no wait is active).
 3. `host.onEvent('clarify.request' | 'approval.request' | 'clarify.settled' | 'approval.settled')`:
    record `{ kind, startedAt: Date.now(), endsAt: timeout_s>0 ? startedAt + timeout_s*1000 : null,

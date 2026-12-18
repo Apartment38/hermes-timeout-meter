@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // Concatenate src/core.js + src/ui.js + src/host.js into one ESM file.
 //
-// The bundle may import ONLY '@hermes/plugin-sdk' and 'react/jsx-runtime', so the
-// fixed header below is the only place import statements are allowed to appear.
+// The bundle may import ONLY '@hermes/plugin-sdk', 'react', and 'react/jsx-runtime',
+// so the fixed header below is the only place import statements are allowed to appear.
 //
 // Usage:
 //   node build.mjs                 -> desktop/plugin.js (fails if any src file is missing)
@@ -35,7 +35,7 @@ const outPath = resolve(HERE, optValue('--out', useFixtures ? 'harness/.build/pl
 
 const HEADER = [
   '// hermes-timeout-meter — generated bundle. Do not edit; edit src/ and run build.mjs.',
-  "import { atom, useValue, computed, PALETTE_AREA, COMPOSER_AREAS, host } from '@hermes/plugin-sdk';",
+  "import { atom, useValue, PALETTE_AREA, COMPOSER_AREAS, host } from '@hermes/plugin-sdk';",
   "import { useRef, useEffect } from 'react';",
   "import { jsx } from 'react/jsx-runtime';",
   '',
@@ -159,7 +159,7 @@ const output = `${banner}${HEADER}\n${chunks.join('\n\n')}\n${FOOTER}`;
 
 // Final guard: outside the header and the single trailing export, nothing may import/export.
 const allowedImports = new Set([
-  "import { atom, useValue, computed, PALETTE_AREA, COMPOSER_AREAS, host } from '@hermes/plugin-sdk';",
+  "import { atom, useValue, PALETTE_AREA, COMPOSER_AREAS, host } from '@hermes/plugin-sdk';",
   "import { useRef, useEffect } from 'react';",
   "import { jsx } from 'react/jsx-runtime';",
 ]);

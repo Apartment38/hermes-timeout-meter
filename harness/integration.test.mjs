@@ -55,9 +55,9 @@ test('bundle shape and register defaults', async (t) => {
   // Contract §host.5: two toggle commands plus the 15s preview command.
   const palette = areaOf('palette');
   const toggles = palette.filter((r) => /toggle/i.test(r.title || ''));
-  assert.equal(toggles.length, 3, 'three palette toggle commands');
+  assert.equal(toggles.length, 2, 'two palette toggle commands');
   assert.equal(palette.filter((r) => /preview/i.test(r.title || '')).length, 1, 'one palette preview command');
-  assert.equal(palette.length, 4, 'palette total = 3 toggles + preview');
+  assert.equal(palette.length, 3, 'palette total = 2 toggles + preview');
   // PaletteContribution is a DATA row: the palette builds the row from
   // `data.label` + `data.run` and drops anything without a label.
   for (const row of palette) {
@@ -82,7 +82,6 @@ test('bundle shape and register defaults', async (t) => {
     sendPreset: 'four',
     sendSlots: ['accent', 'green', 'yellow', 'red'],
     timeoutSec: 600,
-    hideWaitingMessage: false,
     workingAnim: 'marching-ring',
     workingColor: 'accent',
     idleAnim: 'none',
@@ -570,6 +569,88 @@ test('copyClarifyCommand copies the set command and never writes Hermes config',
     env.requests.filter((r) => r.method === 'config.set').length,
     0,
     'no config.set write is ever issued'
+  );
+  env.dispose();
+});
+
+test('dismissing a poll-derived wait keeps it dismissed until status changes', async () => {
+  const { env, inst, clock } = await startEnv();
+  env.setSessions([{ id: 'sess-1', status: 'working' }]);
+  await clock.advance(3000);
+  assert.equal(inst.__test.wait()?.kind, 'busy');
+
+  inst.__test.dismiss();
+  assert.equal(inst.__test.wait(), null, 'busy chip dismissed');
+
+  // Next poll still sees working — must stay dismissed instead of popping back up.
+  await clock.advance(3000);
+  assert.equal(inst.__test.wait(), null, 'remains dismissed while same status persists');
+
+  // Leaving working and entering waiting clears the dismissal.
+  env.setSessions([{ id: 'sess-1', status: 'waiting' }]);
+  await clock.advance(3000);
+  assert.equal(inst.__test.wait()?.kind, 'gate', 'new wait state displays again');
+  env.dispose();
+});
+
+test('settings sanitization guards null/empty numeric values and hostile slots', async () => {
+  const { env, inst } = await startEnv();
+  inst.setSettings({
+    timeoutSec: null,
+    chipAnimSize: '',
+    slots: ['<script>alert(1)</script>', 'green', '#ABCDEF', 'bogus'],
+    sendSlots: ['not-a-color', 'yellow', '#112233', 'red'],
+  });
+  const s = inst.settings();
+  assert.equal(s.timeoutSec, 600, 'null timeoutSec falls back to default 600, not 0');
+  assert.equal(s.chipAnimSize, 18, 'empty chipAnimSize falls back to default 18, not 12');
+  assert.deepEqual(s.slots, ['accent', 'green', '#abcdef', 'red']);
+  assert.deepEqual(s.sendSlots, ['accent', 'yellow', '#112233', 'red']);
+  env.dispose();
+});
+
+test('STYLE mounts in document.head on start and removes on stop', async () => {
+  const appended = [];
+  let removed = 0;
+  const prevDoc = globalThis.document;
+  globalThis.document = {
+    head: {
+      append(el) { appended.push(el); },
+    },
+    createElement(tag) {
+      return {
+        tagName: tag.toUpperCase(),
+        attrs: {},
+        textContent: '',
+        setAttribute(k, v) { this.attrs[k] = v; },
+        remove() { removed += 1; },
+      };
+    },
+  };
+  try {
+    const { env } = await startEnv();
+    assert.equal(appended.length, 1, 'style tag mounted on start');
+    assert.equal(appended[0].tagName, 'STYLE');
+    assert.equal(appended[0].attrs['data-wt-style'], 'hermes-timeout-meter');
+    assert.ok(appended[0].textContent.includes('transition: stroke 600ms ease'));
+    assert.equal(appended[0].textContent.includes('data-slot'), false);
+    env.dispose();
+    assert.equal(removed, 1, 'style tag removed on stop');
+  } finally {
+    if (prevDoc === undefined) delete globalThis.document;
+    else globalThis.document = prevDoc;
+  }
+});
+
+test('polling skips when disabled or both placements are off', async () => {
+  const { env, inst, clock } = await startEnv();
+  inst.setSettings({ chatChip: false, sendRing: false });
+  const before = env.requests.filter((r) => r.method === 'session.active_list').length;
+  await clock.advance(6000);
+  assert.equal(
+    env.requests.filter((r) => r.method === 'session.active_list').length,
+    before,
+    'no active_list polling when both placements are off'
   );
   env.dispose();
 });

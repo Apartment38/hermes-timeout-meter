@@ -20,20 +20,26 @@ There is no documented way to ask the composer for the send button's box.
 
 ## What the code does
 
-`SendRing` (in `src/ui.js`) renders a zero-size anchor in `COMPOSER_AREAS.actions`, then
-measures the button beside it:
+`SendRing` (in `src/ui.js`) renders a zero-size `position: relative` anchor in
+`COMPOSER_AREAS.actions`, then measures the primary action button beside it (on Portal UI
+the primary circle switches from `type="submit"` to `type="button"` while busy or when the
+composer input is empty):
 
 ```js
-btn = a.parentElement.querySelector('button[type="submit"]');
+btn = a.parentElement.querySelector('button[type="submit"]') ||
+  a.parentElement.querySelector(
+    'button.portal-composer-send, button.portal-composer-stop, button.portal-composer-talk'
+  );
 var rect = btn.getBoundingClientRect ? btn.getBoundingClientRect() : null;
+var arect = a && a.getBoundingClientRect ? a.getBoundingClientRect() : null;
 var size = Math.max(8, Math.round(rect.height) + 6);
-var left = rect.left + rect.width / 2 - size / 2;
-var top = rect.top + rect.height / 2 - size / 2;
+var left = (rect.left + rect.width / 2) - arect.left - size / 2;
+var top = (rect.top + rect.height / 2) - arect.top - size / 2;
 ```
 
-The overlay it paints is `position: fixed`, `pointer-events: none`, `aria-hidden`, and
-lives in the plugin's own subtree. `getBoundingClientRect()` is the only operation
-performed on the button.
+The overlay it paints is `position: absolute` inside the anchor (`transform: translate(...)`),
+`pointer-events: none`, `aria-hidden`, and lives in the plugin's own subtree.
+`getBoundingClientRect()` is the only operation performed on the button.
 
 ## The rule this has to satisfy
 
@@ -63,10 +69,10 @@ Where that text came from, and when:
 | | |
 | --- | --- |
 | Developer Guide page | https://hermes-agent.nousresearch.com/docs/developer-guide/plugins/catalog-submission#admission-rules |
-| Canonical rules file (pinned) | https://github.com/NousResearch/hermes-agent/blob/a428f5344f777ccafe389c79d5b09384abef1437/plugin-catalog/README.md |
-| Docs source for that page (pinned) | https://github.com/NousResearch/hermes-agent/blob/a428f5344f777ccafe389c79d5b09384abef1437/website/docs/developer-guide/plugins/catalog-submission.md |
-| Retrieved | 2026-12-02 |
-| Checked against | Hermes Agent v0.23.5, commit `a428f5344f777ccafe389c79d5b09384abef1437` |
+| Canonical rules file (pinned) | https://github.com/NousResearch/hermes-agent/blob/364f6582025d4c9c85690e1030924699f175b02d/plugin-catalog/README.md |
+| Docs source for that page (pinned) | https://github.com/NousResearch/hermes-agent/blob/364f6582025d4c9c85690e1030924699f175b02d/apps/docs/content/en/developer-guide/plugins/catalog-submission.md |
+| Retrieved | 2026-12-18 |
+| Checked against | Hermes Agent v1.0.6, commit `364f6582025d4c9c85690e1030924699f175b02d` |
 
 The guide states that its rules section mirrors the canonical file word for word, with a
 build test failing if the two drift apart, so the two links should always agree. Both were
@@ -79,7 +85,7 @@ Each clause of the rule quoted above, against what this code does:
 
 | The rule forbids | This code |
 | --- | --- |
-| `data-slot` / `data-tour` / `data-sidebar` / `data-testid` selectors | plain `button[type="submit"]` |
+| `data-slot` / `data-tour` / `data-sidebar` / `data-testid` selectors | plain `button[type="submit"]` with Portal primary button class fallback (`.portal-composer-send` / `.portal-composer-stop` / `.portal-composer-talk`) |
 | selecting from `document` | scoped to the plugin's own `parentElement` |
 | restyling, hiding, clicking or rewriting core UI | reads geometry, writes nothing |
 | prototype patching, `eval`, `import()` of app chunks, `window.hermesDesktop` | none of them used |
@@ -100,8 +106,9 @@ path that mutates the button, so it cannot break sending.
 
 Used in the README's "What it touches" section and in the catalog PR description:
 
-> Measures the composer's send button (its bounding box, read-only) to position the ring
-> around it. It does not modify, click, restyle or hide any part of the app.
+> Measures the composer's primary action button (its bounding box, read-only, scoped to
+> the `COMPOSER_AREAS.actions` row) to position the ring around it. It does not modify,
+> click, restyle, or hide any part of the app.
 
 ## Possible resolutions
 

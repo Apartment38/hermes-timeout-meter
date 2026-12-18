@@ -148,20 +148,21 @@ Worth knowing before installing, in the terms the catalog asks plugins to disclo
   itself issues no `config.set` and modifies no Hermes configuration.
 - **Listens to two gateway events** (`clarify.request`, `approval.request`) and their
   settled counterparts, to get the deadline and the prompt text.
-- **Measures the composer's send button** to position the ring around it: one bounding-box
-  read, taken while a wait is active. It does not modify, click, restyle or hide any part
-  of the app.
-- **Injects CSS to hide "Waiting for &lt;model&gt;" when the toggle is on.** When you enable
-  `hideWaitingMessage`, the plugin sets `data-wt-hide-waiting="true"` on `<body>` and its
-  injected stylesheet applies `display:none!important` to core status rows
-  (`[data-slot="aui_response-loading"]`, `[data-slot="aui_turn-activity"]`). The data
-  attribute and stylesheet are removed when the plugin unloads or disables the toggle.
-  This is cosmetic only — it never modifies core components, JavaScript, or React state.
-  The toggle defaults OFF so no DOM changes happen without your explicit choice.
-- **Stores its own settings** in the app's per-plugin storage (booleans, animation
-  names, working/idle overlay colours, and separate preset + four colour slots for
-  the waiting ring and the ring around send). No credentials, no other plugin's
-  data, no files.
+- **Measures the composer's primary action button** to position the ring around it: one
+  read-only `getBoundingClientRect()` read scoped to the `COMPOSER_AREAS.actions` row
+  (`button[type="submit"]`, falling back to Portal's primary button classes
+  `.portal-composer-send` / `.portal-composer-stop` / `.portal-composer-talk`), taken
+  while a wait or active animation is shown. It does not modify, click, restyle, or hide
+  any part of the app.
+- **Mounts a small plugin-scoped stylesheet** (`<style data-wt-style="hermes-timeout-meter">`)
+  into `document.head` while the plugin is active, styling only its own `[data-wt-*]`
+  elements (ring stroke colour transitions, dismiss hover, keyframes, and reduced-motion
+  rules). Removed cleanly when the plugin unloads or is disabled.
+- **Stores its own settings** in the app's per-plugin storage (placement booleans,
+  animation names, working/idle overlay colours, separate preset + four colour slots for
+  the waiting ring and the ring around send, chip animation size/position, timer position,
+  per-state timer toggles, and per-element chip visibility toggles). No credentials, no
+  other plugin's data, no files.
 - **Injects animated SVG markup into the chip area, send ring, and its settings previews**
   when the agent is busy, waiting, or idle (when an idle animation is selected; and beside
   each animation dropdown, looping the selected working, idle, or waiting animation). The
@@ -180,17 +181,19 @@ Controls live in **Settings → Plugins → Hermes Timeout Meter**: the **Ring a
 toggle and its customization section (live send-button ring preview, preset, and four band
 colours, independent of the waiting ring) sit at the top of the page; when **Ring around
 send** is switched off, that section collapses to a greyed-out header with its controls
-hidden. Below it sit the chat-chip switch, test button, notice/model toggles, and the
-**Clarify timeout** Hermes is actually using (`agent.clarify_timeout`, read live
-from config) with the command to change it yourself plus **Copy command** and
+hidden. Below it sit the **Chat chip** switch, two preview buttons (**Test 15s wait** and
+**Test 15s working**), chip layout controls (animation position `Left` / `Center` /
+`Right`, animation size `12–48px`, timer position `Left` / `Right`), per-state timer
+toggles (**Waiting timer**, **Working timer**, **Idle timer**), per-element chip visibility
+toggles (**Status dot**, **Status text**, **Prompt detail**, **Chip animation**, **Dismiss
+button**), and the **Clarify timeout** Hermes is actually using (`agent.clarify_timeout`,
+read live from config) with the command to change it yourself plus **Copy command** and
 **Refresh from Hermes** buttons — the plugin displays and follows the value; it never
-changes Hermes config. The same actions
-are reachable from the command palette, which matters most while a prompt is actually
-blocking the composer:
+changes Hermes config. The primary toggles and preview are also reachable from the command
+palette, which matters most while a prompt is actually blocking the composer:
 
 - `Hermes Timeout Meter: toggle chat chip`
 - `Hermes Timeout Meter: toggle send ring`
-- `Hermes Timeout Meter: toggle hide waiting message`
 - `Hermes Timeout Meter: preview a 15s wait`
 
 The settings page also includes three dropdowns to choose **loading animations**: one for
@@ -212,7 +215,6 @@ Settings persist per profile through the plugin's own storage namespace. Default
   "enabled": true,
   "chatChip": true,
   "sendRing": true,
-  "hideWaitingMessage": false,
   "preset": "four",
   "slots": ["accent", "green", "yellow", "red"],
   "sendPreset": "four",
@@ -262,13 +264,9 @@ and no `approval.request` event was published. The same measurement found no
 than from the prompt.
 
 A `clarify.request` or `approval.request` event, if one is ever published, still wins: it
-carries the real `timeout_s`, and the matched settled event clears the wait immediately. A
-timed wait that expires without a settle stays at empty until the turn moves on, because the
-prompt is still on screen at that point.
-
-The matched `clarify.settled` and `approval.settled` events clear a timed wait
-immediately. A timed wait that expires without a settle stays at empty until the turn
-moves on, which is deliberate: the prompt is still on screen at that point.
+carries the real `timeout_s`, and the matched `clarify.settled` / `approval.settled` event
+clears the wait immediately. A timed wait that expires without a settle stays at empty
+until the turn moves on, which is deliberate: the prompt is still on screen at that point.
 
 Events are scoped to the focused chat, so a background session's prompt does not paint
 a timer over the chat you are reading.
@@ -302,14 +300,15 @@ python3 -m unittest discover -s dashboard -p 'test_*.py'   # backend route
 node scripts/preview.mjs            # writes preview.html
 ```
 
-Both suites run on Node's built-in test runner with no dependencies.
+All three suites run on built-in test runners (`node --test` and Python `unittest`) with no
+external dependencies.
 
 ### Tunables
 
 | Value | Where | Meaning |
 |---|---|---|
 | `rect.height + 6` | `src/ui.js`, `SendRing` | Ring diameter relative to the button, so 3px of clearance on each side |
-| `TICK_MS = 250` | `src/host.js` | How often the model is recomputed while a wait is active |
+| `TICK_MS = 120` | `src/host.js` | How often the model is recomputed while a wait is active |
 | `POLL_MS = 3000` | `src/host.js` | Fallback poll interval for prompts that publish no event |
 | `PREVIEW_MS = 15000` | `src/host.js` | Length of the simulated wait (the settings preview ring loops over the same 15s, `PREVIEW_LOOP_MS` in `src/ui.js`) |
 

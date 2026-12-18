@@ -392,12 +392,12 @@ const WT_CORE = (() => {
   }
 
   /** Render one of the 5 glowing plasma / mist orb indicators. */
-  function renderOrbAnim(out, anim, size, color, phase) {
+  function renderOrbAnim(out, anim, size, color, phase, scope) {
     const c = size / 2;
     const orbR = size * 0.39;
     const t = phase * 2 * Math.PI;
     const deg = phase * 360;
-    const uid = anim + '-' + Math.round(size);
+    const uid = anim + '-' + Math.round(size) + (scope ? '-' + scope : '');
     const clipId = 'wt-c-' + uid;
     const blurSoftId = 'wt-b-' + uid;
     const blurFineId = 'wt-bs-' + uid;
@@ -636,12 +636,22 @@ const WT_CORE = (() => {
     }
   }
 
+  const SCOPE_RE = /^[a-z0-9-]+$/i;
+
+  function cleanScope(value) {
+    if (typeof value !== 'string') return '';
+    const v = value.trim();
+    return SCOPE_RE.test(v) ? v.slice(0, 24) : '';
+  }
+
   /**
-   * workingSvg({ size, stroke, anim, color, trackColor, phase })
+   * workingSvg({ size, stroke, anim, color, trackColor, phase, scope })
    * Returns SVG markup for the selected working (indeterminate) animation.
    * `phase` is a 0..1 value for the current position within one animation cycle,
    * so the animation can be driven by the host clock instead of CSS keyframes
    * (used when the caller passes a phase — no <style> emitted in that case).
+   * `scope` (optional alphanumeric id) disambiguates SVG `<defs>` ids when
+   * multiple orb animations are mounted at the same size in one document.
    * Every geometry input is clamped; every colour goes through the guard.
    */
   function workingSvg(opts) {
@@ -652,6 +662,7 @@ const WT_CORE = (() => {
     const stroke = clampNum(o.stroke, 0.5, size / 2, strokeFallback);
     const color = resolveColor(o.color);
     const track = resolveTrackColor(o.trackColor);
+    const scope = cleanScope(o.scope);
     const hasPhase = o.phase !== undefined && o.phase !== null && isFiniteNumber(o.phase);
     const phase = hasPhase ? ((o.phase % 1) + 1) % 1 : 0;
     const animate = o.animate !== false;
@@ -753,20 +764,22 @@ const WT_CORE = (() => {
             '</style>'
         );
       }
+      const bounceAmp = Math.max(1.5, size * 0.14);
       [0, 1, 2].forEach(function (i) {
-        var delay = hasPhase ? (-circ * i / 3) : 0;
         var cls = !hasPhase ? ['wt-b1', 'wt-b2', 'wt-b3'][i] : '';
+        var wave = hasPhase ? (Math.sin(phase * 2 * Math.PI - i * 2.094) * 0.5 + 0.5) : 0;
+        var cy = hasPhase ? (midY + bounceAmp * 0.5 - bounceAmp * wave) : midY;
         out.push(
           '<circle class="' + cls + '" cx="' + num(size / 2 - spacing + i * spacing) +
-            '" cy="' + num(midY) + '" r="' + num(dotR) + '" fill="' + dotC + '"' +
-            (hasPhase ? ' opacity="' + num(0.3 + 0.7 * (Math.sin(phase * 2 * Math.PI + i * 2.094) * 0.5 + 0.5)) + '"' : '') +
+            '" cy="' + num(cy) + '" r="' + num(dotR) + '" fill="' + dotC + '"' +
+            (hasPhase ? ' opacity="' + num(0.45 + 0.55 * wave) + '"' : '') +
             ' stroke="none"/>'
         );
       });
     } else if (anim.indexOf('grid-') === 0) {
       renderGridAnim(out, anim, size, color, track, phase);
     } else if (anim.indexOf('orb-') === 0) {
-      renderOrbAnim(out, anim, size, color, phase);
+      renderOrbAnim(out, anim, size, color, phase, scope);
     } else if (anim.indexOf('dots-') === 0) {
       renderDotsAnim(out, anim, size, color, phase);
     }
