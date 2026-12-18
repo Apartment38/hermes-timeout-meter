@@ -155,27 +155,28 @@ function byType(type) {
 
 /* ------------------------------------------------------------------ tests */
 
-test('SettingsPage: four enable switches', () => {
+test('SettingsPage: enable and timer switches', () => {
   const ui = makeUI();
   const tree = ui.SettingsPage({ settings: {}, setSettings() {} });
   const switches = findAll(tree, (n) => isElement(n) && n.props.role === 'switch');
-  assert.equal(switches.length, 4, 'expected exactly four switches');
+  assert.equal(switches.length, 7, 'expected seven switches');
   const ids = switches.map((s) => s.props['data-wt-switch']).sort();
-  assert.deepEqual(ids, ['chatChip', 'hideWaitingMessage', 'sendRing', 'showModelInChip']);
+  assert.deepEqual(ids, ['chatChip', 'hideWaitingMessage', 'sendRing', 'showIdleTimer', 'showModelInChip', 'showWaitingTimer', 'showWorkingTimer']);
   for (const s of switches) {
     assert.equal(s.type, 'button');
-    assert.equal(s.props['aria-checked'], true, 'placements default ON');
+    const id = s.props['data-wt-switch'];
+    assert.equal(s.props['aria-checked'], id !== 'showIdleTimer', id + ' default state');
   }
 });
 
-test('SettingsPage: four presets with the contract slot tables', () => {
+test('SettingsPage: four presets plus custom with the contract slot tables', () => {
   const ui = makeUI();
   const calls = [];
   const tree = ui.SettingsPage({ settings: {}, setSettings: (s) => calls.push(s) });
   const buttons = findAll(tree, (n) => isElement(n) && n.props['data-wt-preset'] !== undefined);
-  assert.equal(buttons.length, 4);
-  assert.deepEqual(buttons.map((b) => b.props['data-wt-preset']), ['solid', 'two', 'three', 'four']);
-  assert.deepEqual(buttons.map((b) => allText(b)), ['Solid', 'Two', 'Three', 'Four']);
+  assert.equal(buttons.length, 5);
+  assert.deepEqual(buttons.map((b) => b.props['data-wt-preset']), ['solid', 'two', 'three', 'four', 'custom']);
+  assert.deepEqual(buttons.map((b) => allText(b)), ['Solid', 'Two', 'Three', 'Four', 'Custom']);
 
   buttons[2].props.onClick();
   assert.equal(calls.length, 1);
@@ -184,6 +185,9 @@ test('SettingsPage: four presets with the contract slot tables', () => {
 
   buttons[0].props.onClick();
   assert.deepEqual(calls[1].slots, ['accent', 'accent', 'accent', 'accent']);
+
+  buttons[4].props.onClick();
+  assert.equal(calls[2].preset, 'custom');
 });
 
 test('SettingsPage: four colour inputs with band labels, token selects and hex binding', () => {
@@ -216,12 +220,18 @@ test('SettingsPage: four colour inputs with band labels, token selects and hex b
 
   const selects = findAll(tree, (n) => isElement(n) && n.props['data-wt-token'] !== undefined);
   assert.equal(selects.length, 4);
+  const EXPECTED_ACCENTS = ['#0302f1', '#6d2cd8', '#ae1950', '#c21515', '#a14101', '#f1f200', '#00f178', '#00f1f1', '#ffffff'];
   for (const sel of selects) {
     const values = findAll(sel, byType('option')).map((o) => o.props.value);
     TOKENS.forEach((t) => assert.ok(values.indexOf(t) !== -1, 'select exposes token ' + t));
+    EXPECTED_ACCENTS.forEach((c) => assert.ok(values.indexOf(c) !== -1, 'select exposes accent/white ' + c));
   }
   const sendSelects = findAll(tree, (n) => isElement(n) && n.props['data-wt-send-token'] !== undefined);
   assert.equal(sendSelects.length, 4, 'send ring has its own four token selects');
+  for (const sel of sendSelects) {
+    const values = findAll(sel, byType('option')).map((o) => o.props.value);
+    EXPECTED_ACCENTS.forEach((c) => assert.ok(values.indexOf(c) !== -1, 'send select exposes accent/white ' + c));
+  }
 
   const text = allText(tree);
   ['100-75%', '75-50%', '50-25%', '25-0%'].forEach((label) => {
@@ -242,10 +252,12 @@ test('SettingsPage: slot edits and switch toggles write through setSettings', ()
   const selects = findAll(tree, (n) => isElement(n) && n.props['data-wt-token'] !== undefined);
   selects[2].props.onChange({ target: { value: 'red' } });
   assert.deepEqual(calls[0].slots, ['accent', 'green', 'red', 'red']);
+  assert.equal(calls[0].preset, 'custom', 'customizing a band colour automatically switches preset to custom');
 
   const colorInputs = findAll(tree, (n) => isElement(n) && n.props['data-wt-hex'] !== undefined);
   colorInputs[0].props.onChange({ target: { value: '#123456' } });
   assert.deepEqual(calls[1].slots, ['#123456', 'green', 'yellow', 'red']);
+  assert.equal(calls[1].preset, 'custom', 'customizing via hex picker automatically switches preset to custom');
 
   const switchOn = findAll(tree, (n) => isElement(n) && n.props['data-wt-switch'] === 'sendRing')[0];
   switchOn.props.onClick();
@@ -272,10 +284,10 @@ test('SettingsPage: live 48px preview ring and Test 15s wait hook', () => {
   assert.equal(renderedRing.props.style.width, '48px');
 
   // Ring around send and its customization live at the top of Settings,
-  // followed by the chat-chip toggle, Test button, and remaining switches.
+  // followed by the chat-chip toggle, Test buttons, timer switches, and remaining switches.
   const order = findAll(tree, (n) => isElement(n) && (n.props['data-wt-switch'] !== undefined || n.props['data-wt-test'] !== undefined))
     .map((n) => (n.props['data-wt-test'] !== undefined ? 'TEST' : n.props['data-wt-switch']));
-  assert.deepEqual(order.slice(0, 5), ['sendRing', 'chatChip', 'TEST', 'hideWaitingMessage', 'showModelInChip']);
+  assert.deepEqual(order.slice(0, 8), ['sendRing', 'chatChip', 'TEST', 'showWaitingTimer', 'showWorkingTimer', 'showIdleTimer', 'hideWaitingMessage', 'showModelInChip']);
 
   const serializedTop = JSON.stringify(tree);
   assert.ok(
@@ -294,6 +306,82 @@ test('SettingsPage: live 48px preview ring and Test 15s wait hook', () => {
   assert.equal(tested, 1);
   assert.doesNotThrow(() => test30.props.onClick({ type: 'click' }));
   assert.equal(tested, 2);
+
+  // Test 15s working button sits next to Test 15s wait and triggers previewWorking(15).
+  let testedWorking = 0;
+  const previewTree = ui.SettingsPage({
+    settings,
+    setSettings() {},
+    previewWorking: (secs) => { testedWorking = secs; },
+    previewModel: { title: 'Waiting on you', detail: 'Preview wait', time: '0:15', fraction: 1, tone: 'ok' }
+  });
+  const switchesBox = findAll(previewTree, (n) => isElement(n) && n.props.key === 'switches')[0];
+  const kids = switchesBox.props.children;
+  const testRowIdx = kids.findIndex((c) => isElement(c) && c.props['data-wt-test-actions'] === true);
+  assert.ok(testRowIdx > 0, 'test-actions row found in switches');
+  assert.equal(kids[testRowIdx - 1].type, ui.ChatChip, '15s wait ChatChip preview sits directly above test buttons');
+  const testWorkBtn = findAll(kids[testRowIdx], (n) => isElement(n) && n.props['data-wt-test-working'] === '15s')[0];
+  assert.ok(testWorkBtn, 'Test 15s working button sits alongside Test 15s wait');
+  assert.equal(allText(testWorkBtn), 'Test 15s working');
+  testWorkBtn.props.onClick();
+  assert.equal(testedWorking, 15);
+});
+
+test('SettingsPage + ChatChip: animation side, timer side, and per-state timer toggles', () => {
+  const ui = makeUI();
+  const calls = [];
+  const tree = ui.SettingsPage({ settings: {}, setSettings: (s) => calls.push(s) });
+
+  const animLeft = findAll(tree, (n) => isElement(n) && n.props['data-wt-chip-anim-side'] === 'left')[0];
+  const animRight = findAll(tree, (n) => isElement(n) && n.props['data-wt-chip-anim-side'] === 'right')[0];
+  const timerLeft = findAll(tree, (n) => isElement(n) && n.props['data-wt-chip-timer-side'] === 'left')[0];
+  const timerRight = findAll(tree, (n) => isElement(n) && n.props['data-wt-chip-timer-side'] === 'right')[0];
+  assert.ok(animLeft && animRight && timerLeft && timerRight, 'left/right position buttons present');
+  assert.equal(animRight.props['aria-pressed'], true, 'animation defaults to right');
+  assert.equal(timerRight.props['aria-pressed'], true, 'timer defaults to right');
+
+  animLeft.props.onClick();
+  assert.equal(calls[0].chipAnimSide, 'left');
+  timerLeft.props.onClick();
+  assert.equal(calls[1].chipTimerSide, 'left');
+
+  // ChatChip default (right/right): [tone, title, detail, time, ring, dismiss]
+  const baseModel = {
+    kind: 'clarify',
+    title: 'Waiting on you',
+    detail: 'Confirm deploy',
+    time: '0:42',
+    fraction: 0.5,
+    tone: 'warn',
+    color: 'yellow'
+  };
+  const chipRight = ui.ChatChip({ model: baseModel });
+  assert.deepEqual(chipRight.props.children.map((c) => c.props.key), ['tone', 'title', 'detail', 'time', 'ring', 'dismiss']);
+
+  // Animation on left replaces tone dot; timer on left sits right after status title.
+  const chipLeft = ui.ChatChip({
+    model: Object.assign({}, baseModel, { chipAnimSide: 'left', chipTimerSide: 'left' })
+  });
+  assert.deepEqual(chipLeft.props.children.map((c) => c.props.key), ['ring', 'title', 'time', 'detail', 'dismiss']);
+
+  // Per-state timer toggles hide/show the timer span for waiting, working, and idle.
+  const waitHidden = ui.ChatChip({ model: Object.assign({}, baseModel, { showWaitingTimer: false }) });
+  assert.equal(findAll(waitHidden, (n) => isElement(n) && n.props['data-wt-time'] === true).length, 0, 'waiting timer hidden');
+
+  const workHidden = ui.ChatChip({
+    model: { kind: 'busy', title: 'Working', detail: '', time: 'waiting 0:12', fraction: null, tone: 'ok', showWorkingTimer: false }
+  });
+  assert.equal(findAll(workHidden, (n) => isElement(n) && n.props['data-wt-time'] === true).length, 0, 'working timer hidden');
+
+  const idleOff = ui.ChatChip({
+    model: { kind: 'idle', title: 'Idle', detail: '', time: '0:05', fraction: null, tone: 'ok', idleAnim: 'spinner', showIdleTimer: false }
+  });
+  assert.equal(findAll(idleOff, (n) => isElement(n) && n.props['data-wt-time'] === true).length, 0, 'idle timer hidden when off');
+
+  const idleOn = ui.ChatChip({
+    model: { kind: 'idle', title: 'Idle', detail: '', time: '0:05', fraction: null, tone: 'ok', idleAnim: 'spinner', showIdleTimer: true, chipTimerSide: 'left' }
+  });
+  assert.deepEqual(idleOn.props.children.map((c) => c.props.key), ['tone', 'title', 'time', 'spacer', 'ring', 'dismiss']);
 });
 
 test('SettingsPage: hostile slot value never reaches markup', () => {
@@ -391,10 +479,15 @@ test('SettingsPage: live previews for working, idle, and waiting animations plus
   assert.match(waitingEl.props.dangerouslySetInnerHTML.__html, /data-kind="waiting"/);
   assert.match(waitingEl.props.dangerouslySetInnerHTML.__html, /data-anim="pulse-track"/);
 
-  // Overlay colour pickers write workingColor and idleColor through setSettings.
+  // Overlay colour pickers expose accent colors + white and write workingColor/idleColor through setSettings.
+  const workTok = findAll(tree, (n) => isElement(n) && n.props['data-wt-working-color-token'] === true)[0];
   const workHex = findAll(tree, (n) => isElement(n) && n.props['data-wt-working-color-hex'] === true)[0];
   const idleTok = findAll(tree, (n) => isElement(n) && n.props['data-wt-idle-color-token'] === true)[0];
-  assert.ok(workHex && idleTok, 'working and idle overlay colour controls rendered');
+  assert.ok(workTok && workHex && idleTok, 'working and idle overlay colour controls rendered');
+  for (const sel of [workTok, idleTok]) {
+    const vals = findAll(sel, byType('option')).map((o) => o.props.value);
+    assert.ok(vals.includes('#0302f1') && vals.includes('#00f1f1') && vals.includes('#ffffff'), 'overlay select exposes accent colors + white');
+  }
   workHex.props.onChange({ target: { value: '#4466ff' } });
   assert.equal(calls[0].workingColor, '#4466ff');
   idleTok.props.onChange({ target: { value: 'green' } });
@@ -566,9 +659,9 @@ test('SettingsPage: ring around send has its own preset, colours and preview', (
   assert.ok(previewHtml.indexOf('#112233') !== -1, 'preview uses the send ring slot 0');
   assert.equal(previewHtml.indexOf('var(--ui-green)'), -1, 'waiting ring slot 0 is not used');
 
-  // Preset buttons only touch sendPreset/sendSlots.
+  // Preset buttons only touch sendPreset/sendSlots (including Custom).
   const sendPresets = findAll(tree, (n) => isElement(n) && n.props['data-wt-send-preset'] !== undefined);
-  assert.deepEqual(sendPresets.map((b) => b.props['data-wt-send-preset']), ['solid', 'two', 'three', 'four']);
+  assert.deepEqual(sendPresets.map((b) => b.props['data-wt-send-preset']), ['solid', 'two', 'three', 'four', 'custom']);
   assert.equal(sendPresets[0].props['aria-pressed'], true);
   sendPresets[1].props.onClick();
   assert.equal(calls[0].sendPreset, 'two');
@@ -576,16 +669,18 @@ test('SettingsPage: ring around send has its own preset, colours and preview', (
   assert.deepEqual(calls[0].slots, settings.slots, 'waiting slots untouched');
   assert.equal(calls[0].preset, 'three', 'waiting preset untouched');
 
-  // Send token select writes sendSlots only.
+  // Send token select writes sendSlots and automatically switches sendPreset to custom.
   const sendToken2 = findAll(tree, (n) => isElement(n) && n.props['data-wt-send-token'] === 2)[0];
   sendToken2.props.onChange({ target: { value: 'red' } });
   assert.deepEqual(calls[1].sendSlots, ['#112233', 'accent', 'red', 'yellow']);
+  assert.equal(calls[1].sendPreset, 'custom');
   assert.deepEqual(calls[1].slots, settings.slots);
 
-  // Send hex input writes sendSlots only.
+  // Send hex input writes sendSlots and automatically switches sendPreset to custom.
   const sendHex0 = findAll(tree, (n) => isElement(n) && n.props['data-wt-send-hex'] === 0)[0];
   sendHex0.props.onChange({ target: { value: '#abcdef' } });
   assert.deepEqual(calls[2].sendSlots, ['#abcdef', 'accent', 'green', 'yellow']);
+  assert.equal(calls[2].sendPreset, 'custom');
   assert.deepEqual(calls[2].slots, settings.slots);
 
   // Waiting ring preset edits leave the send ring alone.

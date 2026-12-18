@@ -88,6 +88,11 @@ test('bundle shape and register defaults', async (t) => {
     idleAnim: 'none',
     idleColor: 'accent',
     waitingAnim: 'fade-ring',
+    chipAnimSide: 'right',
+    chipTimerSide: 'right',
+    showWaitingTimer: true,
+    showWorkingTimer: true,
+    showIdleTimer: false,
   });
 
   env.dispose();
@@ -212,6 +217,11 @@ test('send ring customization is stored separately from the waiting ring', async
   assert.deepEqual(s.slots, ['accent', 'accent', 'accent', 'accent']);
   assert.equal(s.sendPreset, 'two', 'send preset untouched');
   assert.deepEqual(s.sendSlots, ['accent', 'accent', 'accent', 'red'], 'send slots untouched');
+
+  inst.setSettings({ preset: 'custom', sendPreset: 'custom' });
+  s = inst.settings();
+  assert.equal(s.preset, 'custom', 'custom preset persists');
+  assert.equal(s.sendPreset, 'custom', 'custom sendPreset persists');
   env.dispose();
 });
 
@@ -273,7 +283,7 @@ test('working/idle animation settings persist and idle animation activates when 
   assert.equal(s.idleColor, '#aa66ff');
   assert.equal(s.waitingAnim, 'orbit-track');
 
-  // With idleAnim enabled, idle state produces an idle model.
+  // With idleAnim enabled, idle state produces an idle model (no timer by default).
   let model = inst.__test.model();
   assert.ok(model, 'idle model active when idleAnim != none');
   assert.equal(model.kind, 'idle');
@@ -282,6 +292,15 @@ test('working/idle animation settings persist and idle animation activates when 
   assert.equal(model.idleAnim, 'orb-halo');
   assert.equal(model.color, '#aa66ff');
   assert.equal(model.sendColor, '#aa66ff');
+
+  // Enabling showIdleTimer + left layout populates elapsed idle time and side flags.
+  inst.setSettings({ showIdleTimer: true, chipAnimSide: 'left', chipTimerSide: 'left' });
+  await clock.advance(5040);
+  model = inst.__test.model();
+  assert.equal(model.time, '0:05');
+  assert.equal(model.showIdleTimer, true);
+  assert.equal(model.chipAnimSide, 'left');
+  assert.equal(model.chipTimerSide, 'left');
 
   // Busy turn takes priority and uses workingAnim + workingColor.
   env.setSessions([{ id: 'sess-1', status: 'working' }]);
@@ -343,6 +362,22 @@ test('preview command installs a 15s wait and expiry clears it', async () => {
 
   await clock.advance(15000);
   assert.equal(inst.__test.wait(), null, 'preview expires on its own');
+
+  // previewWorking installs a 15s indeterminate busy preview that expires cleanly.
+  inst.setSettings({ workingAnim: 'dots-bands', workingColor: '#00f1f1' });
+  inst.previewWorking(15);
+  const wWait = inst.__test.wait();
+  assert.ok(wWait);
+  assert.equal(wWait.kind, 'busy');
+  assert.equal(wWait.endsAt, null, 'working preview is indeterminate');
+  assert.equal(wWait.expiresAt - wWait.startedAt, 15000);
+  const wModel = inst.__test.model();
+  assert.equal(wModel.fraction, null);
+  assert.equal(wModel.title, 'Working');
+  assert.equal(wModel.workingAnim, 'dots-bands');
+  assert.equal(wModel.color, '#00f1f1');
+  await clock.advance(15000);
+  assert.equal(inst.__test.wait(), null, 'working preview expires on its own after 15s');
   env.dispose();
 });
 

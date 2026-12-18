@@ -45,9 +45,11 @@ Each preset writes all four slots. Afterwards every slot stays editable on its o
 | `three` | green | yellow | yellow | red |
 | `four` (default) | accent | green | yellow | red |
 
-A slot holds either a theme token (`accent`, `green`, `yellow`, `red`) or a literal
-`#rrggbb`. Tokens resolve to the app's theme variables, so the timer matches whatever
-theme is active; a hex value overrides that slot only.
+A slot holds either a theme token (`accent`, `green`, `yellow`, `red`), one of the
+built-in accent palette colours (`blue`, `purple`, `pink`, `crimson`, `orange`,
+`bright yellow`, `bright green`, `cyan`, `white`), or a literal `#rrggbb`. Tokens
+resolve to the app's theme variables, so the timer matches whatever theme is active;
+editing any band colour automatically switches that ring's preset to **Custom**.
 
 ### No deadline
 
@@ -225,7 +227,12 @@ Settings persist per profile through the plugin's own storage namespace. Default
   "workingColor": "accent",
   "idleAnim": "none",
   "idleColor": "accent",
-  "waitingAnim": "fade-ring"
+  "waitingAnim": "fade-ring",
+  "chipAnimSide": "right",
+  "chipTimerSide": "right",
+  "showWaitingTimer": true,
+  "showWorkingTimer": true,
+  "showIdleTimer": false
 }
 ```
 

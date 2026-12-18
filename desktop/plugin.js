@@ -986,6 +986,18 @@ const WT_UI = (function () {
   var PRESET_ORDER = ['solid', 'two', 'three', 'four'];
   var MONO = 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
   var DEFAULT_TOKENS = ['accent', 'green', 'yellow', 'red'];
+  /** Accent palette swatches (from Hermes Appearance) plus white, stored as #rrggbb. */
+  var ACCENT_COLORS = [
+    { value: '#0302f1', label: 'blue' },
+    { value: '#6d2cd8', label: 'purple' },
+    { value: '#ae1950', label: 'pink' },
+    { value: '#c21515', label: 'crimson' },
+    { value: '#a14101', label: 'orange' },
+    { value: '#f1f200', label: 'bright yellow' },
+    { value: '#00f178', label: 'bright green' },
+    { value: '#00f1f1', label: 'cyan' },
+    { value: '#ffffff', label: 'white' }
+  ];
 
   function str(v) {
     return v === null || v === undefined ? '' : String(v);
@@ -1057,6 +1069,28 @@ const WT_UI = (function () {
       if (tokens().indexOf(v) !== -1) return v;
       if (HEX_RE.test(v)) return v;
       return 'accent';
+    }
+
+    function colorSelectInfo(value) {
+      var raw = str(value);
+      var low = raw.toLowerCase();
+      var isToken = tokens().indexOf(raw) !== -1;
+      var isNamedHex = false;
+      for (var k = 0; k < ACCENT_COLORS.length; k += 1) {
+        if (ACCENT_COLORS[k].value === low) { isNamedHex = true; break; }
+      }
+      var options = tokens().map(function (t) {
+        return jsx('option', { key: 'o-' + t, value: t, children: t });
+      }).concat(ACCENT_COLORS.map(function (c) {
+        return jsx('option', { key: 'o-' + c.value, value: c.value, children: c.label });
+      }));
+      if (!isToken && !isNamedHex) {
+        options = [jsx('option', { key: 'o-custom', value: '', children: 'custom' })].concat(options);
+      }
+      return {
+        selectValue: isToken ? raw : isNamedHex ? low : '',
+        options: options
+      };
     }
 
     /**
@@ -1297,6 +1331,12 @@ const WT_UI = (function () {
       }
 
       function applyPresetTo(name, presetField, slotsField) {
+        if (name === 'custom') {
+          var customPatch = {};
+          customPatch[presetField] = 'custom';
+          patch(customPatch);
+          return;
+        }
         var p = presets()[name];
         var raw = p && Array.isArray(p.slots) ? p.slots : tokens();
         var nextSlots = [0, 1, 2, 3].map(function (i) {
@@ -1317,25 +1357,26 @@ const WT_UI = (function () {
         applyPresetTo(name, 'sendPreset', 'sendSlots');
       }
 
-      function setSlotField(index, value, slotsField, sourceSlots) {
+      function setSlotField(index, value, slotsField, sourceSlots, presetField) {
         var nextSlots = sourceSlots.slice();
         nextSlots[index] = str(value) || 'accent';
         var extra = {};
         extra[slotsField] = nextSlots;
+        if (presetField) extra[presetField] = 'custom';
         patch(extra);
       }
 
       function setSlot(index, value) {
-        setSlotField(index, value, 'slots', slots);
+        setSlotField(index, value, 'slots', slots, 'preset');
       }
 
       function setSendSlot(index, value) {
-        setSlotField(index, value, 'sendSlots', sendSlots);
+        setSlotField(index, value, 'sendSlots', sendSlots, 'sendPreset');
       }
 
       /* ---- switches ---- */
-      function switchRow(id, label, hint) {
-        var on = settings[id] !== false;
+      function switchRow(id, label, hint, defaultOn) {
+        var on = settings[id] !== undefined ? !!settings[id] : (defaultOn !== false);
         return jsx('div', {
           key: id,
           'data-wt-row': id,
@@ -1384,11 +1425,73 @@ const WT_UI = (function () {
         });
       }
 
+      function sideRow(id, label, hint, dataAttr) {
+        var cur = settings[id] === 'left' ? 'left' : 'right';
+        var buttons = ['left', 'right'].map(function (side) {
+          var active = cur === side;
+          var btnProps = {
+            key: side,
+            type: 'button',
+            'aria-pressed': !!active,
+            onClick: function () {
+              var p = {};
+              p[id] = side;
+              patch(p);
+            },
+            style: buttonStyle(active),
+            children: side === 'left' ? 'Left' : 'Right'
+          };
+          btnProps[dataAttr] = side;
+          return jsx('button', btnProps);
+        });
+        return jsx('div', {
+          key: id,
+          'data-wt-row': id,
+          style: {
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '12px',
+            minWidth: 0
+          },
+          children: [
+            jsx('div', {
+              key: 'label',
+              style: { display: 'flex', flexDirection: 'column', gap: '2px', minWidth: 0 },
+              children: [
+                jsx('span', {
+                  key: 't',
+                  style: { fontSize: '13px', color: 'var(--ui-text-primary)' },
+                  children: label
+                }),
+                hint
+                  ? jsx('span', {
+                    key: 'h',
+                    style: { fontSize: '11px', color: 'var(--ui-text-tertiary)' },
+                    children: hint
+                  })
+                  : null
+              ]
+            }),
+            jsx('div', {
+              key: 'group',
+              role: 'group',
+              'aria-label': label,
+              style: { display: 'flex', gap: '6px', flex: '0 0 auto' },
+              children: buttons
+            })
+          ]
+        });
+      }
+
       /* ---- preset row ---- */
       function presetButtonsFor(activePreset, dataAttr, pick) {
-        return names.map(function (name) {
+        var list = names.concat(['custom']);
+        return list.map(function (name) {
           var p = presets()[name] || {};
-          var label = str(p.label) || (name.charAt(0).toUpperCase() + name.slice(1));
+          var label = name === 'custom'
+            ? 'Custom'
+            : (str(p.label) || (name.charAt(0).toUpperCase() + name.slice(1)));
           var active = name === activePreset;
           var props = {
             key: 'preset-' + name,
@@ -1415,20 +1518,11 @@ const WT_UI = (function () {
         return [0, 1, 2, 3].map(function (i) {
           var value = sourceSlots[i];
           var isHex = HEX_RE.test(value);
-          var isToken = tokens().indexOf(value) !== -1;
-          // Unknown/custom values are never echoed back into props — only a known
-          // token or a validated hex renders. The select shows "custom" instead.
-          var isCustom = !isHex && !isToken;
-          var options = tokens().map(function (t) {
-            return jsx('option', { key: 'o-' + t, value: t, children: t });
-          });
-          if (isHex || isCustom) {
-            options = [jsx('option', { key: 'o-custom', value: '', children: 'custom' })].concat(options);
-          }
+          var selInfo = colorSelectInfo(value);
           var selectProps = {
             key: 'select',
             'aria-label': ariaPrefix + (i + 1) + ' token (' + BAND_LABELS[i] + ')',
-            value: isToken ? value : '',
+            value: selInfo.selectValue,
             onChange: function (ev) {
               var next = ev && ev.target ? ev.target.value : '';
               onChange(i, next || PLACEHOLDER_HEX);
@@ -1444,7 +1538,7 @@ const WT_UI = (function () {
               background: 'var(--ui-bg-elevated)',
               color: 'var(--ui-text-primary)'
             },
-            children: options
+            children: selInfo.options
           };
           selectProps[tokenAttr] = i;
           var inputProps = {
@@ -1531,6 +1625,17 @@ const WT_UI = (function () {
         }
       }
 
+      function runWorkingTest() {
+        var sources = [
+          props && props.previewWorking,
+          props && props.onTestWorking,
+          settings && settings.onTestWorking
+        ];
+        for (var k = 0; k < sources.length; k += 1) {
+          if (typeof sources[k] === 'function') { sources[k](15); return; }
+        }
+      }
+
       /* ---- animation section (built outside return so var/function is valid) ---- */
       var animSection = null;
       var coreAnims = typeof CORE !== 'undefined' ? CORE : {};
@@ -1549,17 +1654,11 @@ const WT_UI = (function () {
         function colorOverlayRow(field, label, currentVal, tokenAttr, hexAttr, dimmed) {
           var value = safeColorValue(currentVal);
           var isHex = HEX_RE.test(value);
-          var isToken = tokens().indexOf(value) !== -1;
-          var options = tokens().map(function (t) {
-            return jsx('option', { key: 'o-' + t, value: t, children: t });
-          });
-          if (isHex || !isToken) {
-            options = [jsx('option', { key: 'o-custom', value: '', children: 'custom' })].concat(options);
-          }
+          var selInfo = colorSelectInfo(value);
           var selProps = {
             key: 'select',
             'aria-label': label + ' colour token',
-            value: isToken ? value : '',
+            value: selInfo.selectValue,
             onChange: function (ev) {
               var next = ev && ev.target ? ev.target.value : '';
               var p = {};
@@ -1577,7 +1676,7 @@ const WT_UI = (function () {
               background: 'var(--ui-bg-elevated)',
               color: 'var(--ui-text-primary)'
             },
-            children: options
+            children: selInfo.options
           };
           selProps[tokenAttr] = true;
           var hexProps = {
@@ -1842,9 +1941,6 @@ const WT_UI = (function () {
           color: 'var(--ui-text-primary)'
         },
         children: [
-          props && props.previewModel
-            ? jsx(ChatChip, { key: 'active-chip', model: props.previewModel })
-            : null,
           jsx('div', {
             key: 'switches',
             style: { display: 'flex', flexDirection: 'column', gap: '10px' },
@@ -1852,14 +1948,37 @@ const WT_UI = (function () {
               switchRow('sendRing', 'Ring around send', 'Ring drawn on the send button'),
               sendRingSection,
               switchRow('chatChip', 'Chat chip', 'Chip above the composer'),
-              jsx('button', {
-                key: 'test',
-                type: 'button',
-                'data-wt-test': '15s',
-                onClick: function () { runTest(); },
-                style: buttonStyle(false),
-                children: 'Test 15s wait'
+              props && props.previewModel
+                ? jsx(ChatChip, { key: 'active-chip', model: props.previewModel })
+                : null,
+              jsx('div', {
+                key: 'test-actions',
+                'data-wt-test-actions': true,
+                style: { display: 'flex', flexWrap: 'wrap', gap: '8px' },
+                children: [
+                  jsx('button', {
+                    key: 'test',
+                    type: 'button',
+                    'data-wt-test': '15s',
+                    onClick: function () { runTest(); },
+                    style: Object.assign({}, buttonStyle(false), { flex: '1 1 0' }),
+                    children: 'Test 15s wait'
+                  }),
+                  jsx('button', {
+                    key: 'test-working',
+                    type: 'button',
+                    'data-wt-test-working': '15s',
+                    onClick: function () { runWorkingTest(); },
+                    style: Object.assign({}, buttonStyle(false), { flex: '1 1 0' }),
+                    children: 'Test 15s working'
+                  })
+                ]
               }),
+              sideRow('chipAnimSide', 'Animation position', 'Left replaces the status dot; right sits at the end', 'data-wt-chip-anim-side'),
+              sideRow('chipTimerSide', 'Timer position', 'Left sits right after the status; right sits at the end', 'data-wt-chip-timer-side'),
+              switchRow('showWaitingTimer', 'Waiting timer', 'Show countdown/elapsed timer while waiting', true),
+              switchRow('showWorkingTimer', 'Working timer', 'Show elapsed timer while working', true),
+              switchRow('showIdleTimer', 'Idle timer', 'Show elapsed timer while idle', false),
               switchRow('hideWaitingMessage', 'Hide waiting notice', 'Hide "Waiting for <model>" from the chat transcript'),
               switchRow('showModelInChip', 'Show model in chip', 'Show model name in the chip when working'),
               jsx('div', {
@@ -2082,19 +2201,54 @@ const WT_UI = (function () {
         !isIdle && info.fraction !== null
       );
 
+      var animSide = model.chipAnimSide === 'left' ? 'left' : 'right';
+      var timerSide = model.chipTimerSide === 'left' ? 'left' : 'right';
+      var isWorking = model.kind === 'busy';
+      var showTimer = isIdle
+        ? (model.showIdleTimer === true && !!info.time)
+        : isWorking
+          ? (model.showWorkingTimer !== false && !!info.time)
+          : (model.showWaitingTimer !== false && !!info.time);
+
+      var ringEl = jsx('span', {
+        key: 'ring',
+        'data-wt-ring': true,
+        'aria-hidden': true,
+        style: { flex: '0 0 auto', width: '18px', height: '18px', display: 'inline-block' },
+        dangerouslySetInnerHTML: { __html: svg }
+      });
+
+      var toneEl = jsx('span', {
+        key: 'tone',
+        'data-wt-tone': info.tone,
+        'aria-hidden': true,
+        style: {
+          flex: '0 0 auto',
+          width: '7px',
+          height: '7px',
+          borderRadius: '999px',
+          background: toneColor(info.tone)
+        }
+      });
+
+      var timeEl = showTimer
+        ? jsx('span', {
+            key: 'time',
+            'data-wt-time': true,
+            style: {
+              flex: '0 0 auto',
+              fontFamily: MONO,
+              fontVariantNumeric: 'tabular-nums',
+              whiteSpace: 'nowrap',
+              color: 'var(--ui-text-secondary)'
+            },
+            children: info.time
+          })
+        : null;
+
       var children = [
-        jsx('span', {
-          key: 'tone',
-          'data-wt-tone': info.tone,
-          'aria-hidden': true,
-          style: {
-            flex: '0 0 auto',
-            width: '7px',
-            height: '7px',
-            borderRadius: '999px',
-            background: toneColor(info.tone)
-          }
-        }),
+        // When animation is on the left, it replaces the status dot on the far left.
+        animSide === 'left' ? ringEl : toneEl,
         jsx('span', {
           key: 'title',
           style: {
@@ -2106,6 +2260,11 @@ const WT_UI = (function () {
           children: info.title
         })
       ];
+
+      // When timer is on the left, it sits right after the status title.
+      if (timeEl && timerSide === 'left') {
+        children.push(timeEl);
+      }
 
       if (effectiveDetail) {
         children.push(jsx('span', {
@@ -2126,26 +2285,13 @@ const WT_UI = (function () {
         children.push(jsx('span', { key: 'spacer', style: { flex: '1 1 auto', minWidth: 0 } }));
       }
 
-      children.push(jsx('span', {
-        key: 'time',
-        'data-wt-time': true,
-        style: {
-          flex: '0 0 auto',
-          fontFamily: MONO,
-          fontVariantNumeric: 'tabular-nums',
-          whiteSpace: 'nowrap',
-          color: 'var(--ui-text-secondary)'
-        },
-        children: info.time
-      }));
+      if (timeEl && timerSide === 'right') {
+        children.push(timeEl);
+      }
 
-      children.push(jsx('span', {
-        key: 'ring',
-        'data-wt-ring': true,
-        'aria-hidden': true,
-        style: { flex: '0 0 auto', width: '18px', height: '18px', display: 'inline-block' },
-        dangerouslySetInnerHTML: { __html: svg }
-      }));
+      if (animSide === 'right') {
+        children.push(ringEl);
+      }
 
       children.push(jsx('button', {
         key: 'dismiss',
@@ -2718,6 +2864,13 @@ const WT_HOST = (() => {
     idleColor: 'accent',
     // Animation preset for the waiting (countdown) state.
     waitingAnim: 'fade-ring',
+    // Chip layout: animation and timer placement ('left' | 'right', default 'right').
+    chipAnimSide: 'right',
+    chipTimerSide: 'right',
+    // Per-state timer visibility in the chat chip.
+    showWaitingTimer: true,
+    showWorkingTimer: true,
+    showIdleTimer: false,
   };
 
   const SETTLE_TYPES = { 'clarify.request': 'clarify', 'approval.request': 'approval' };
@@ -2809,6 +2962,11 @@ const WT_HOST = (() => {
       idleAnim: validIdle ? base.idleAnim : DEFAULT_SETTINGS.idleAnim,
       idleColor: cleanColor(base.idleColor, DEFAULT_SETTINGS.idleColor),
       waitingAnim: validWaiting ? base.waitingAnim : DEFAULT_SETTINGS.waitingAnim,
+      chipAnimSide: base.chipAnimSide === 'left' ? 'left' : 'right',
+      chipTimerSide: base.chipTimerSide === 'left' ? 'left' : 'right',
+      showWaitingTimer: base.showWaitingTimer !== false,
+      showWorkingTimer: base.showWorkingTimer !== false,
+      showIdleTimer: base.showIdleTimer === true,
     };
   }
 
@@ -2932,10 +3090,10 @@ const WT_HOST = (() => {
         const fromSendPreset = presetSlots(next.sendPreset);
         if (fromSendPreset) next.sendSlots = fromSendPreset;
       }
-      if (core.PRESETS && !core.PRESETS[next.preset]) {
+      if (next.preset !== 'custom' && core.PRESETS && !core.PRESETS[next.preset]) {
         next.preset = core.DEFAULT_PRESET || DEFAULT_SETTINGS.preset;
       }
-      if (core.PRESETS && !core.PRESETS[next.sendPreset]) {
+      if (next.sendPreset !== 'custom' && core.PRESETS && !core.PRESETS[next.sendPreset]) {
         next.sendPreset = core.DEFAULT_PRESET || DEFAULT_SETTINGS.sendPreset;
       }
       const secs = Number(next.timeoutSec);
@@ -2989,6 +3147,10 @@ const WT_HOST = (() => {
         ? (isFn(core.remainingFraction) ? core.remainingFraction(wait.startedAt, wait.endsAt, at) : fallbackFraction(wait, at))
         : null;
       const text = isFn(core.chipText) ? core.chipText(wait, at) : fallbackChipText(wait, at);
+      if (wait.kind === 'idle' && settings.showIdleTimer) {
+        const elapsed = wait.startedAt != null ? Math.max(0, at - wait.startedAt) : 0;
+        text.time = isFn(core.formatClock) ? core.formatClock(elapsed) : fallbackClock(elapsed);
+      }
       let color = 'accent';
       let sendColor = 'accent';
       if (wait.kind === 'idle') {
@@ -3021,6 +3183,7 @@ const WT_HOST = (() => {
 
     function isLive(wait) {
       if (!wait) return false;
+      if (wait.expiresAt != null && now() >= wait.expiresAt) return false;
       if (wait.endsAt == null) return true;
       return now() < wait.endsAt;
     }
@@ -3082,7 +3245,9 @@ const WT_HOST = (() => {
         idleDismissed = false;
         idleStartedAt = null;
       }
-      if (preview && preview.endsAt != null && now() >= preview.endsAt) preview = null;
+      if (preview && ((preview.endsAt != null && now() >= preview.endsAt) || (preview.expiresAt != null && now() >= preview.expiresAt))) {
+        preview = null;
+      }
 
       const current = readState();
       const activeSettings = current.settings || DEFAULT_SETTINGS;
@@ -3101,6 +3266,11 @@ const WT_HOST = (() => {
         model.idleAnim = activeSettings.idleAnim;
         model.idleColor = activeSettings.idleColor;
         model.waitingAnim = activeSettings.waitingAnim;
+        model.chipAnimSide = activeSettings.chipAnimSide;
+        model.chipTimerSide = activeSettings.chipTimerSide;
+        model.showWaitingTimer = activeSettings.showWaitingTimer !== false;
+        model.showWorkingTimer = activeSettings.showWorkingTimer !== false;
+        model.showIdleTimer = activeSettings.showIdleTimer === true;
       }
       const next = {
         wait: wait,
@@ -3376,6 +3546,7 @@ const WT_HOST = (() => {
         settings: (s && s.settings) || cloneSettings(DEFAULT_SETTINGS),
         setSettings: setSettings,
         preview: previewWait,
+        previewWorking: previewWorking,
         state: s,
         clarifyTimeout: s && s.clarifyTimeout != null ? s.clarifyTimeout : null,
         clarifyStatus: (s && s.clarifyStatus) || null,
@@ -3648,6 +3819,25 @@ const WT_HOST = (() => {
       return readState();
     }
 
+    function previewWorking(seconds) {
+      const span = Number(seconds);
+      const ms = Number.isFinite(span) && span > 0 ? span * 1000 : PREVIEW_MS;
+      const at = now();
+      preview = {
+        promptId: '__preview_working__',
+        kind: 'busy',
+        source: 'preview',
+        startedAt: at,
+        endsAt: null,
+        expiresAt: at + ms,
+        reason: 'Preview working',
+        sessionId: focusedId(),
+        choices: null,
+      };
+      publish();
+      return readState();
+    }
+
     function paletteCommand(id, title, run) {
       // A palette row is a data contribution: the palette builds from
       // `data.label` and `data.run` (PaletteContribution) and silently drops a
@@ -3765,6 +3955,7 @@ const WT_HOST = (() => {
       refreshClarifyTimeout: refreshClarifyTimeout,
       settings: () => readState().settings,
       preview: previewWait,
+      previewWorking: previewWorking,
       __test: {
         state: readState,
         wait: () => readState().wait,
@@ -3779,6 +3970,7 @@ const WT_HOST = (() => {
         tick: onTick,
         poll: pollOnce,
         preview: previewWait,
+        previewWorking: previewWorking,
         setSettings: setSettings,
         dismiss: dismissCurrent,
         focused: focusedId,

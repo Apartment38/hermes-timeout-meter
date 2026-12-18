@@ -35,6 +35,13 @@ const WT_HOST = (() => {
     idleColor: 'accent',
     // Animation preset for the waiting (countdown) state.
     waitingAnim: 'fade-ring',
+    // Chip layout: animation and timer placement ('left' | 'right', default 'right').
+    chipAnimSide: 'right',
+    chipTimerSide: 'right',
+    // Per-state timer visibility in the chat chip.
+    showWaitingTimer: true,
+    showWorkingTimer: true,
+    showIdleTimer: false,
   };
 
   const SETTLE_TYPES = { 'clarify.request': 'clarify', 'approval.request': 'approval' };
@@ -126,6 +133,11 @@ const WT_HOST = (() => {
       idleAnim: validIdle ? base.idleAnim : DEFAULT_SETTINGS.idleAnim,
       idleColor: cleanColor(base.idleColor, DEFAULT_SETTINGS.idleColor),
       waitingAnim: validWaiting ? base.waitingAnim : DEFAULT_SETTINGS.waitingAnim,
+      chipAnimSide: base.chipAnimSide === 'left' ? 'left' : 'right',
+      chipTimerSide: base.chipTimerSide === 'left' ? 'left' : 'right',
+      showWaitingTimer: base.showWaitingTimer !== false,
+      showWorkingTimer: base.showWorkingTimer !== false,
+      showIdleTimer: base.showIdleTimer === true,
     };
   }
 
@@ -249,10 +261,10 @@ const WT_HOST = (() => {
         const fromSendPreset = presetSlots(next.sendPreset);
         if (fromSendPreset) next.sendSlots = fromSendPreset;
       }
-      if (core.PRESETS && !core.PRESETS[next.preset]) {
+      if (next.preset !== 'custom' && core.PRESETS && !core.PRESETS[next.preset]) {
         next.preset = core.DEFAULT_PRESET || DEFAULT_SETTINGS.preset;
       }
-      if (core.PRESETS && !core.PRESETS[next.sendPreset]) {
+      if (next.sendPreset !== 'custom' && core.PRESETS && !core.PRESETS[next.sendPreset]) {
         next.sendPreset = core.DEFAULT_PRESET || DEFAULT_SETTINGS.sendPreset;
       }
       const secs = Number(next.timeoutSec);
@@ -306,6 +318,10 @@ const WT_HOST = (() => {
         ? (isFn(core.remainingFraction) ? core.remainingFraction(wait.startedAt, wait.endsAt, at) : fallbackFraction(wait, at))
         : null;
       const text = isFn(core.chipText) ? core.chipText(wait, at) : fallbackChipText(wait, at);
+      if (wait.kind === 'idle' && settings.showIdleTimer) {
+        const elapsed = wait.startedAt != null ? Math.max(0, at - wait.startedAt) : 0;
+        text.time = isFn(core.formatClock) ? core.formatClock(elapsed) : fallbackClock(elapsed);
+      }
       let color = 'accent';
       let sendColor = 'accent';
       if (wait.kind === 'idle') {
@@ -338,6 +354,7 @@ const WT_HOST = (() => {
 
     function isLive(wait) {
       if (!wait) return false;
+      if (wait.expiresAt != null && now() >= wait.expiresAt) return false;
       if (wait.endsAt == null) return true;
       return now() < wait.endsAt;
     }
@@ -399,7 +416,9 @@ const WT_HOST = (() => {
         idleDismissed = false;
         idleStartedAt = null;
       }
-      if (preview && preview.endsAt != null && now() >= preview.endsAt) preview = null;
+      if (preview && ((preview.endsAt != null && now() >= preview.endsAt) || (preview.expiresAt != null && now() >= preview.expiresAt))) {
+        preview = null;
+      }
 
       const current = readState();
       const activeSettings = current.settings || DEFAULT_SETTINGS;
@@ -418,6 +437,11 @@ const WT_HOST = (() => {
         model.idleAnim = activeSettings.idleAnim;
         model.idleColor = activeSettings.idleColor;
         model.waitingAnim = activeSettings.waitingAnim;
+        model.chipAnimSide = activeSettings.chipAnimSide;
+        model.chipTimerSide = activeSettings.chipTimerSide;
+        model.showWaitingTimer = activeSettings.showWaitingTimer !== false;
+        model.showWorkingTimer = activeSettings.showWorkingTimer !== false;
+        model.showIdleTimer = activeSettings.showIdleTimer === true;
       }
       const next = {
         wait: wait,
@@ -693,6 +717,7 @@ const WT_HOST = (() => {
         settings: (s && s.settings) || cloneSettings(DEFAULT_SETTINGS),
         setSettings: setSettings,
         preview: previewWait,
+        previewWorking: previewWorking,
         state: s,
         clarifyTimeout: s && s.clarifyTimeout != null ? s.clarifyTimeout : null,
         clarifyStatus: (s && s.clarifyStatus) || null,
@@ -965,6 +990,25 @@ const WT_HOST = (() => {
       return readState();
     }
 
+    function previewWorking(seconds) {
+      const span = Number(seconds);
+      const ms = Number.isFinite(span) && span > 0 ? span * 1000 : PREVIEW_MS;
+      const at = now();
+      preview = {
+        promptId: '__preview_working__',
+        kind: 'busy',
+        source: 'preview',
+        startedAt: at,
+        endsAt: null,
+        expiresAt: at + ms,
+        reason: 'Preview working',
+        sessionId: focusedId(),
+        choices: null,
+      };
+      publish();
+      return readState();
+    }
+
     function paletteCommand(id, title, run) {
       // A palette row is a data contribution: the palette builds from
       // `data.label` and `data.run` (PaletteContribution) and silently drops a
@@ -1082,6 +1126,7 @@ const WT_HOST = (() => {
       refreshClarifyTimeout: refreshClarifyTimeout,
       settings: () => readState().settings,
       preview: previewWait,
+      previewWorking: previewWorking,
       __test: {
         state: readState,
         wait: () => readState().wait,
@@ -1096,6 +1141,7 @@ const WT_HOST = (() => {
         tick: onTick,
         poll: pollOnce,
         preview: previewWait,
+        previewWorking: previewWorking,
         setSettings: setSettings,
         dismiss: dismissCurrent,
         focused: focusedId,
