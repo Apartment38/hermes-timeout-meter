@@ -685,6 +685,82 @@ test('polling skips when disabled or both placements are off', async () => {
   env.dispose();
 });
 
+test('event-derived wait reappears immediately when switching back to its chat', async () => {
+  const { env, inst, clock } = await startEnv();
+  env.emit('clarify.request', {
+    session_id: 'sess-1',
+    payload: { prompt_id: 'p-switch', question: 'Deploy?', timeout_s: 600 },
+  });
+  assert.equal(inst.__test.wait()?.promptId, 'p-switch');
+
+  // Switching to an idle chat hides the wait and stops the 120ms ticker.
+  env.setFocused('sess-2');
+  assert.equal(inst.__test.wait(), null, 'wait hidden on unfocused chat');
+  assert.equal(inst.__test.pendingTimers().ticker, false, 'ticker stopped while unfocused chat is idle');
+
+  // Switching back restores the wait immediately via focusedSessionId subscription.
+  env.setFocused('sess-1');
+  assert.equal(inst.__test.wait()?.promptId, 'p-switch', 'wait restored on refocus');
+  assert.equal(inst.__test.pendingTimers().ticker, true, 'ticker resumed');
+
+  // Even without subscription notification (silent focus change), pollOnce recovers the wait.
+  env.setFocusedSilent('sess-2');
+  await clock.advance(120);
+  assert.equal(inst.__test.wait(), null);
+  assert.equal(inst.__test.pendingTimers().ticker, false);
+
+  env.setFocusedSilent('sess-1');
+  await clock.advance(3000);
+  assert.equal(inst.__test.wait()?.promptId, 'p-switch', 'pollOnce recovers event wait when focus changed silently');
+  env.dispose();
+});
+
+test('unlimited waits use waiting band 0 colours instead of workingColor', async () => {
+  const { env, inst } = await startEnv();
+  inst.setSettings({
+    slots: ['green', 'yellow', 'yellow', 'red'],
+    sendSlots: ['#112233', 'yellow', 'yellow', 'red'],
+    workingColor: '#ff00ff',
+  });
+  env.emit('approval.request', {
+    session_id: 'sess-1',
+    payload: { prompt_id: 'p-unlim', kind: 'approval', command: 'ls', timeout_s: 0 },
+  });
+  const model = inst.__test.model();
+  assert.equal(model.fraction, null);
+  assert.equal(model.color, 'green', 'unlimited approval uses waiting slot 0, not workingColor');
+  assert.equal(model.sendColor, '#112233', 'unlimited approval uses sendSlots[0], not workingColor');
+  env.dispose();
+});
+
+test('idle animation does not tick when chatChip is disabled', async () => {
+  const { env, inst } = await startEnv();
+  inst.setSettings({ idleAnim: 'spinner', chatChip: false, sendRing: true });
+  assert.equal(inst.__test.wait(), null, 'no idle wait generated when chatChip is off');
+  assert.equal(inst.__test.pendingTimers().ticker, false, 'no idle ticker when chatChip is off');
+  env.dispose();
+});
+
+test('overlapping refreshClarifyTimeout ignores stale out-of-order response', async () => {
+  const resolvers = [];
+  const { env, inst } = await startEnv({
+    rest: () => new Promise((resolve) => { resolvers.push(resolve); }),
+  });
+  // start() kicked off request #1; trigger manual refresh #2 before #1 finishes.
+  const p2 = inst.__test.refreshClarifyTimeout();
+  assert.ok(resolvers.length >= 2);
+  // Newer request resolves first with 1200.
+  resolvers[resolvers.length - 1]({ value: 1200 });
+  await p2;
+  assert.equal(inst.__test.clarifyTimeout(), 1200);
+  // Older request resolves later with 300 — must NOT overwrite 1200.
+  resolvers[0]({ value: 300 });
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.equal(inst.__test.clarifyTimeout(), 1200, 'stale response ignored');
+  env.dispose();
+});
+
 // ---- harness plumbing -------------------------------------------------------
 
 // The plugin reads Date.now() and setInterval() by design; point both at the
@@ -857,6 +933,12 @@ function makeEnv(clock, opts = {}) {
       sessions = next;
     },
     setFocused(id) {
+      focused = id;
+      if (globalThis.__wtFocusSubs) {
+        for (const fn of Array.from(globalThis.__wtFocusSubs)) fn(focused);
+      }
+    },
+    setFocusedSilent(id) {
       focused = id;
     },
     dispose() {

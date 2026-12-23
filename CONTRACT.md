@@ -184,7 +184,7 @@ by clamping to sane bounds. Never interpolate a raw settings string into markup.
 
 ## `src/host.js`: `WT_HOST.create(ctx, deps)`
 
-`deps = { host, jsx, atom, useValue, CORE, UI }`. Returns `{ start, stop }`.
+`deps = { host, jsx, atom, useValue, CORE, UI, areas }`. Returns `{ start, stop }`.
 
 `start()`:
 1. Load settings from `ctx.storage.get('settings', DEFAULT_SETTINGS)`.
@@ -212,7 +212,7 @@ by clamping to sane bounds. Never interpolate a raw settings string into markup.
    `ctx.registerSettingsPage({ id: 'meter', title:'Hermes Timeout Meter', render:… })`,
    two `PALETTE_AREA` commands: `Hermes Timeout Meter: toggle chat chip`, `Hermes Timeout Meter: toggle send ring`,
    plus `Hermes Timeout Meter: preview a 15s wait` (installs a fake `generic`/deadline wait for 15 s).
-6. `ctx.onDispose`/`stop()` clears intervals, event disposers, and restores settings.
+6. `ctx.onDispose`/`stop()` clears intervals, event/focus disposers, and persists settings.
 
 ## Verification each agent must run
 

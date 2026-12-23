@@ -477,7 +477,11 @@ test('normalizeTimeoutSec clamps to [0, 86400] and maps unlimited to 0', () => {
   assert.equal(CORE.normalizeTimeoutSec(999999), 86400);
   assert.equal(CORE.normalizeTimeoutSec('soon'), null);
   assert.equal(CORE.normalizeTimeoutSec(undefined), null);
-  assert.equal(CORE.normalizeTimeoutSec(null), 0, 'Number(null) is 0, i.e. unlimited-shaped');
+  assert.equal(CORE.normalizeTimeoutSec(null), null, 'null is not a numeric timeout');
+  assert.equal(CORE.normalizeTimeoutSec(''), null, 'empty string is not unlimited');
+  assert.equal(CORE.normalizeTimeoutSec('   '), null, 'whitespace string is not unlimited');
+  assert.equal(CORE.normalizeTimeoutSec(false), null, 'boolean false is rejected');
+  assert.equal(CORE.normalizeTimeoutSec(true), null, 'boolean true is rejected');
 });
 
 test('clarifyTimeoutFromConfig mirrors the core resolver precedence', () => {
@@ -490,6 +494,8 @@ test('clarifyTimeoutFromConfig mirrors the core resolver precedence', () => {
   assert.equal(CORE.clarifyTimeoutFromConfig({ agent: { clarify_timeout: 0 } }), 0, '0 = unlimited');
   assert.equal(CORE.clarifyTimeoutFromConfig({ agent: { clarify_timeout: -5 } }), 0);
   assert.equal(CORE.clarifyTimeoutFromConfig({ agent: {} }), 90, 'agent section present, key unset: core default');
+  assert.equal(CORE.clarifyTimeoutFromConfig({ agent: { clarify_timeout: '' } }), 90, 'blank string falls back to core default');
+  assert.equal(CORE.clarifyTimeoutFromConfig({ agent: { clarify_timeout: false } }), 90, 'boolean falls back to core default');
   assert.equal(CORE.clarifyTimeoutFromConfig({}), null, 'empty bag: nothing was read');
   assert.equal(
     CORE.clarifyTimeoutFromConfig({ display: { skin: 'morrow' }, approvals: { mode: 'off' } }),
@@ -532,12 +538,14 @@ test('workingSvg defaults to marching-ring when anim is unknown', () => {
 test('workingSvg spinner produces spinner-like markup', () => {
   const svg = CORE.workingSvg({ size: 18, stroke: 2, anim: 'spinner', color: 'accent' });
   assert.ok(svg.indexOf('wt-spin') !== -1, 'spinner has spin class');
+  assert.ok(svg.indexOf('@keyframes wt-spin') !== -1, 'spinner defines its own keyframe when standalone');
   assert.ok(svg.indexOf('opacity="0.25"') !== -1, 'track is faint');
 });
 
 test('workingSvg orbit produces orbit-like markup', () => {
   const svg = CORE.workingSvg({ size: 18, stroke: 2, anim: 'orbit', color: 'accent' });
   assert.ok(svg.indexOf('wt-orbit') !== -1, 'orbit has orbit class');
+  assert.ok(svg.indexOf('@keyframes wt-orbit') !== -1, 'orbit defines its own keyframe when standalone');
   assert.ok(svg.indexOf('stroke-dasharray') !== -1, 'orbit has dasharray');
 });
 
@@ -590,11 +598,14 @@ test('waitingSvg defaults to fade-ring when anim is unknown', () => {
 test('waitingSvg pulse-track emits the wt-ptrack class', () => {
   const svg = CORE.waitingSvg({ size: 18, fraction: 0.75, anim: 'pulse-track', color: 'accent' });
   assert.ok(svg.indexOf('wt-ptrack') !== -1, 'pulse-track class present');
+  assert.ok(svg.indexOf('@keyframes wt-pulse') !== -1, 'pulse-track defines its own keyframe when standalone');
+  assert.ok(svg.indexOf('data-wt-arc="1"') !== -1, 'depletion arc carries data-wt-arc marker');
 });
 
 test('waitingSvg orbit-track emits dotted track with wt-otrack class', () => {
   const svg = CORE.waitingSvg({ size: 18, fraction: 0.6, anim: 'orbit-track', color: 'accent' });
   assert.ok(svg.indexOf('wt-otrack') !== -1, 'orbit-track class present');
+  assert.ok(svg.indexOf('@keyframes wt-orbit') !== -1, 'orbit-track defines its own keyframe when standalone');
   assert.ok(svg.indexOf('stroke-dasharray') !== -1, 'orbit-track has dasharray');
 });
 

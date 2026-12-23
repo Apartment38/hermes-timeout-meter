@@ -97,10 +97,11 @@ a tag selector falls under even though the check stayed quiet.
 
 ## Failure mode
 
-Deliberately soft. If the send control stops being a `button[type="submit"]` inside that
-row, `findButton()` returns null and the overlay hides itself. The chip keeps working and
-nothing throws, so a core markup change costs the ring and nothing else. There is no code
-path that mutates the button, so it cannot break sending.
+Deliberately soft. If the send control stops matching `button[type="submit"]` or Portal's
+primary action classes (`.portal-composer-send`, `.portal-composer-stop`,
+`.portal-composer-talk`) inside that row, `findButton()` returns null and the overlay hides
+itself. The chip keeps working and nothing throws, so a core markup change costs the ring
+and nothing else. There is no code path that mutates the button, so it cannot break sending.
 
 ## Disclosure text
 

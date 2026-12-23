@@ -260,10 +260,21 @@ const WT_UI = (function () {
       return markup;
     }
 
+    function prefersReducedMotion() {
+      try {
+        if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+          return !!window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        }
+      } catch (e) { /* ignore */ }
+      return false;
+    }
+
     function ringMarkup(size, stroke, fraction, color, animate, anim, isWaiting, scope) {
       if (typeof CORE.ringSvg !== 'function') return '';
       try {
         var indeterminate = fraction === null || fraction === undefined;
+        var reduced = prefersReducedMotion();
+        var allowAnim = animate !== false && !reduced;
         // When an animation is specified, dispatch to the matching SVG generator.
         if (indeterminate && typeof anim === 'string' && anim !== 'marching-ring' && typeof CORE.workingSvg === 'function') {
           var isVideoAnim = anim.indexOf('grid-') === 0 || anim.indexOf('orb-') === 0 || anim.indexOf('dots-') === 0;
@@ -273,7 +284,8 @@ const WT_UI = (function () {
             stroke: stroke,
             anim: anim,
             color: color,
-            phase: (Date.now() % cycleMs) / cycleMs,
+            animate: allowAnim,
+            phase: allowAnim ? (Date.now() % cycleMs) / cycleMs : 0,
             scope: scope
           });
           return safeSvg(out);
@@ -285,10 +297,10 @@ const WT_UI = (function () {
             fraction: clamp01(fraction),
             anim: anim,
             color: color,
-            animate: animate !== false,
+            animate: allowAnim,
             // Phase-drive the track animation (pulse / orbit) from the clock so
             // the 100ms repaint advances it instead of restarting a keyframe.
-            nowMs: animate !== false ? Date.now() : null
+            nowMs: allowAnim ? Date.now() : null
           });
           return safeSvg(out);
         }
@@ -297,8 +309,8 @@ const WT_UI = (function () {
           stroke: stroke,
           fraction: indeterminate ? null : clamp01(fraction),
           color: color,
-          animate: indeterminate ? false : animate !== false,
-          phase: indeterminate ? (Date.now() % MARCH_MS) / MARCH_MS : undefined
+          animate: indeterminate ? false : allowAnim,
+          phase: indeterminate ? (allowAnim ? (Date.now() % MARCH_MS) / MARCH_MS : 0) : undefined
         });
         return safeSvg(out);
       } catch (e) {
@@ -878,7 +890,8 @@ const WT_UI = (function () {
             key: 'preview',
             kind: kind,
             anim: cur,
-            slots: safeSlots
+            slots: safeSlots,
+            paused: kind === 'idle' && cur === 'none'
           };
           if (overlayColor) previewProps.color = overlayColor;
           return jsx('div', {
@@ -1036,7 +1049,8 @@ const WT_UI = (function () {
                         kind: 'send-working',
                         anim: currentSendWorkingAnim,
                         slots: safeSendSlots,
-                        color: safeWorkingColor
+                        color: safeWorkingColor,
+                        paused: !sendEnabled || currentSendWorkingAnim === 'none'
                       })
                     ]
                   }),
@@ -1092,7 +1106,8 @@ const WT_UI = (function () {
                           jsx(SendRingPreview, {
                             key: 'ring',
                             slots: safeSendSlots,
-                            waitingAnim: waitingPreviewAnim
+                            waitingAnim: waitingPreviewAnim,
+                            paused: !sendEnabled
                           }),
                           jsx('span', {
                             key: 'cap',
@@ -1135,7 +1150,7 @@ const WT_UI = (function () {
               sendRingSection,
               switchRow('chatChip', 'Chat chip', 'Chip above the composer'),
               props && props.previewModel
-                ? jsx(ChatChip, { key: 'active-chip', model: props.previewModel })
+                ? jsx(ChatChip, { key: 'active-chip', model: props.previewModel, scope: 'settings-chip' })
                 : null,
               jsx('div', {
                 key: 'test-actions',
@@ -1379,21 +1394,25 @@ const WT_UI = (function () {
       // default ring SVG. idleAnim applies when idle; workingAnim when
       // indeterminate (busy/thinking); waitingAnim when determinate (countdown).
       var isIdle = model.kind === 'idle';
+      var isWorking = model.kind === 'busy';
       var chipAnim = isIdle
         ? (model.idleAnim || 'none')
-        : info.fraction === null
+        : isWorking
           ? (model.workingAnim || 'marching-ring')
-          : (model.waitingAnim || 'fade-ring');
+          : info.fraction === null
+            ? 'marching-ring'
+            : (model.waitingAnim || 'fade-ring');
       if (isIdle && chipAnim === 'none') return null;
       var chipColor = isIdle
         ? (model.idleColor || modelColor(model, 1))
-        : info.fraction === null
+        : isWorking
           ? (model.workingColor || modelColor(model, 1))
-          : modelColor(model, info.fraction);
+          : modelColor(model, info.fraction === null ? 1 : info.fraction);
       var animSize = isNum(Number(model.chipAnimSize)) && Number(model.chipAnimSize) >= 12
         ? Math.min(Math.max(Math.round(Number(model.chipAnimSize)), 12), 48)
         : 18;
       var animStroke = Math.max(1.5, Math.round((animSize / 9) * 10) / 10);
+      var chipScope = str(props && props.scope) || 'chip';
       var svg = ringMarkup(
         animSize,
         animStroke,
@@ -1401,13 +1420,12 @@ const WT_UI = (function () {
         chipColor,
         true,
         chipAnim,
-        !isIdle && info.fraction !== null,
-        'chip'
+        !isIdle && !isWorking && info.fraction !== null,
+        chipScope
       );
 
       var animSide = model.chipAnimSide === 'left' || model.chipAnimSide === 'center' ? model.chipAnimSide : 'right';
       var timerSide = model.chipTimerSide === 'left' ? 'left' : 'right';
-      var isWorking = model.kind === 'busy';
       var showTimer = isIdle
         ? (model.showIdleTimer === true && !!info.time)
         : isWorking
@@ -1425,7 +1443,13 @@ const WT_UI = (function () {
             key: 'ring',
             'data-wt-ring': true,
             'aria-hidden': true,
-            style: { flex: '0 0 auto', width: animSize + 'px', height: animSize + 'px', display: 'inline-block' },
+            style: {
+              flex: '0 0 auto',
+              width: animSize + 'px',
+              height: animSize + 'px',
+              display: 'inline-block',
+              color: resolve(chipColor)
+            },
             dangerouslySetInnerHTML: { __html: svg }
           })
         : null;
@@ -1601,17 +1625,24 @@ const WT_UI = (function () {
       var waitingAnim = str(props && props.waitingAnim) || str(CORE.DEFAULT_WAITING_ANIM) || 'fade-ring';
       var ref = useRef(null);
       var liveRef = useRef(null);
+      var initialHtmlRef = useRef(null);
       liveRef.current = { slots: slots, waitingAnim: waitingAnim };
+      if (!initialHtmlRef.current) {
+        initialHtmlRef.current = {
+          __html: ringMarkup(48, 6, 0.62, rawColorFor(slots, 0.62), false, waitingAnim, true)
+        };
+      }
 
       function frame(live) {
         var l = live || {};
         var useSlots = l.slots || slots;
         var frac = 1 - ((Date.now() % PREVIEW_LOOP_MS) / PREVIEW_LOOP_MS);
+        var col = rawColorFor(useSlots, frac);
         var svg = ringMarkup(
           48,
           6,
           frac,
-          rawColorFor(useSlots, frac),
+          col,
           true,
           l.waitingAnim || waitingAnim,
           true
@@ -1619,7 +1650,7 @@ const WT_UI = (function () {
         // Safe: svg comes only from CORE.ringSvg / waitingSvg (colour,
         // geometry and animation validated) via safeSvg, never from raw
         // settings strings — see SendRing.
-        return svg;
+        return { svg: svg, color: resolve(col) };
       }
 
       useEffect(function () {
@@ -1630,8 +1661,9 @@ const WT_UI = (function () {
           if (!alive) return;
           var el = ref.current;
           if (!el) return;
-          var svg = frame(liveRef.current);
-          if (svg && svg !== lastSvg) { el.innerHTML = svg; lastSvg = svg; }
+          var next = frame(liveRef.current);
+          if (el.style) el.style.color = next.color;
+          if (next.svg && next.svg !== lastSvg) { el.innerHTML = next.svg; lastSvg = next.svg; }
         }
         tick();
         var timer = setInterval(tick, 100);
@@ -1642,10 +1674,14 @@ const WT_UI = (function () {
         ref: ref,
         'data-wt-ring': true,
         'aria-hidden': true,
-        style: { flex: '0 0 auto', width: '48px', height: '48px', display: 'inline-block' },
-        dangerouslySetInnerHTML: {
-          __html: ringMarkup(48, 6, 0.62, rawColorFor(slots, 0.62), true, waitingAnim, true)
-        }
+        style: {
+          flex: '0 0 auto',
+          width: '48px',
+          height: '48px',
+          display: 'inline-block',
+          color: resolve(rawColorFor(slots, 0.62))
+        },
+        dangerouslySetInnerHTML: initialHtmlRef.current
       });
     }
 
@@ -1673,54 +1709,79 @@ const WT_UI = (function () {
       var anim = str(props && props.anim);
       var slots = safeSlotValues(props && props.slots);
       var explicitColor = props && props.color ? safeColorValue(props.color) : '';
+      var paused = !!(props && props.paused);
       var ref = useRef(null);
       var liveRef = useRef(null);
+      var initialHtmlRef = useRef(null);
       liveRef.current = { kind: kind, anim: anim, slots: slots, color: explicitColor };
 
       function frame(live) {
         var l = live || {};
         var useSlots = l.slots || slots;
         var useAnim = l.anim || anim;
-        if ((l.kind === 'idle' || l.kind === 'send-working') && useAnim === 'none') return '';
+        if ((l.kind === 'idle' || l.kind === 'send-working') && useAnim === 'none') {
+          return { svg: '', color: '' };
+        }
         if (l.kind === 'waiting') {
           var frac = 1 - ((Date.now() % ANIM_PREVIEW_MS) / ANIM_PREVIEW_MS);
-          return ringMarkup(
+          var wCol = rawColorFor(useSlots, frac);
+          return {
+            svg: ringMarkup(
+              ANIM_PREVIEW_SIZE,
+              ANIM_PREVIEW_STROKE,
+              frac,
+              wCol,
+              true,
+              useAnim,
+              true
+            ),
+            color: resolve(wCol)
+          };
+        }
+        var indCol = l.color || rawColorFor(useSlots, 1);
+        return {
+          svg: ringMarkup(
             ANIM_PREVIEW_SIZE,
             ANIM_PREVIEW_STROKE,
-            frac,
-            rawColorFor(useSlots, frac),
+            null,
+            indCol,
             true,
             useAnim,
-            true
-          );
-        }
-        return ringMarkup(
-          ANIM_PREVIEW_SIZE,
-          ANIM_PREVIEW_STROKE,
-          null,
-          l.color || rawColorFor(useSlots, 1),
-          true,
-          useAnim,
-          false,
-          'prev-' + l.kind
-        );
+            false,
+            'prev-' + l.kind
+          ),
+          color: resolve(indCol)
+        };
+      }
+
+      if (!initialHtmlRef.current) {
+        initialHtmlRef.current = { __html: frame(liveRef.current).svg };
       }
 
       useEffect(function () {
         if (typeof document === 'undefined') return undefined;
+        var elNow = ref.current;
+        if (paused) {
+          if (elNow) {
+            var emptyFrame = frame(liveRef.current);
+            elNow.innerHTML = emptyFrame.svg;
+          }
+          return undefined;
+        }
         var alive = true;
         var lastSvg = null;
         function tick() {
           if (!alive) return;
           var el = ref.current;
           if (!el) return;
-          var svg = frame(liveRef.current);
-          if (svg !== lastSvg) { el.innerHTML = svg; lastSvg = svg; }
+          var next = frame(liveRef.current);
+          if (el.style && next.color) el.style.color = next.color;
+          if (next.svg !== lastSvg) { el.innerHTML = next.svg; lastSvg = next.svg; }
         }
         tick();
         var timer = setInterval(tick, 100);
         return function () { alive = false; clearInterval(timer); };
-      }, []);
+      }, [paused]);
 
       var label = kind === 'waiting'
         ? 'Waiting'
@@ -1739,9 +1800,10 @@ const WT_UI = (function () {
           flex: '0 0 auto',
           width: ANIM_PREVIEW_SIZE + 'px',
           height: ANIM_PREVIEW_SIZE + 'px',
-          display: 'inline-block'
+          display: 'inline-block',
+          color: resolve(explicitColor || rawColorFor(slots, 1))
         },
-        dangerouslySetInnerHTML: { __html: frame(liveRef.current) }
+        dangerouslySetInnerHTML: initialHtmlRef.current
       });
     }
 
@@ -1760,40 +1822,51 @@ const WT_UI = (function () {
     function SendRingPreview(props) {
       var slots = safeSlotValues(props && props.slots);
       var waitingAnim = str(props && props.waitingAnim) || str(CORE.DEFAULT_WAITING_ANIM) || 'fade-ring';
+      var paused = !!(props && props.paused);
       var ringRef = useRef(null);
       var liveRef = useRef(null);
+      var initialHtmlRef = useRef(null);
       liveRef.current = { slots: slots, waitingAnim: waitingAnim };
 
       function frame(live) {
         var l = live || {};
         var useSlots = l.slots || slots;
         var frac = 1 - ((Date.now() % PREVIEW_LOOP_MS) / PREVIEW_LOOP_MS);
-        return ringMarkup(
-          SEND_PREVIEW_SIZE,
-          SEND_PREVIEW_STROKE,
-          frac,
-          rawColorFor(useSlots, frac),
-          true,
-          l.waitingAnim || waitingAnim,
-          true
-        );
+        var col = rawColorFor(useSlots, frac);
+        return {
+          svg: ringMarkup(
+            SEND_PREVIEW_SIZE,
+            SEND_PREVIEW_STROKE,
+            frac,
+            col,
+            true,
+            l.waitingAnim || waitingAnim,
+            true
+          ),
+          color: resolve(col)
+        };
+      }
+
+      if (!initialHtmlRef.current) {
+        initialHtmlRef.current = { __html: frame(liveRef.current).svg };
       }
 
       useEffect(function () {
-        if (typeof document === 'undefined') return undefined;
+        if (typeof document === 'undefined' || paused) return undefined;
         var alive = true;
         var lastSvg = '';
         function tick() {
           if (!alive) return;
           var el = ringRef.current;
           if (!el) return;
-          var svg = frame(liveRef.current);
-          if (svg && svg !== lastSvg) { el.innerHTML = svg; lastSvg = svg; }
+          var next = frame(liveRef.current);
+          if (el.style) el.style.color = next.color;
+          if (next.svg && next.svg !== lastSvg) { el.innerHTML = next.svg; lastSvg = next.svg; }
         }
         tick();
         var timer = setInterval(tick, 100);
         return function () { alive = false; clearInterval(timer); };
-      }, []);
+      }, [paused]);
 
       return jsx('span', {
         'data-wt-send-ring-preview': true,
@@ -1840,9 +1913,10 @@ const WT_UI = (function () {
               width: SEND_PREVIEW_SIZE + 'px',
               height: SEND_PREVIEW_SIZE + 'px',
               lineHeight: 0,
-              pointerEvents: 'none'
+              pointerEvents: 'none',
+              color: resolve(rawColorFor(slots, 1))
             },
-            dangerouslySetInnerHTML: { __html: frame(liveRef.current) }
+            dangerouslySetInnerHTML: initialHtmlRef.current
           })
         ]
       });
@@ -1919,16 +1993,17 @@ const WT_UI = (function () {
           return btn || null;
         }
 
+        var lastSvg = '';
+
         function hide() {
           var o = overlayRef.current;
+          lastSvg = '';
           if (!o) return;
           o.style.opacity = '0';
           o.style.width = '0px';
           o.style.height = '0px';
           if (o.innerHTML) o.innerHTML = '';
         }
-
-        var lastSvg = '';
 
         function paint(btn) {
           var o = overlayRef.current;
@@ -1947,6 +2022,7 @@ const WT_UI = (function () {
           // Compare against what WE last wrote, not o.innerHTML: the browser
           // normalises markup, so that comparison is never equal and every tick
           // rewrote the SVG, restarting the march animation 10x a second.
+          o.style.color = resolve(live.color);
           if (lastSvg !== svg) { o.innerHTML = svg; lastSvg = svg; }
           // Offsets are measured against our own anchor, and the overlay sits absolutely
           // inside it. Viewport coordinates would break under a transformed ancestor,
@@ -1975,7 +2051,7 @@ const WT_UI = (function () {
         if (anchor && typeof window.ResizeObserver === 'function') {
           try {
             ro = new window.ResizeObserver(invalidate);
-            ro.observe(anchor);
+            ro.observe(anchor.parentElement || anchor);
           } catch (e) { ro = null; }
         }
         window.addEventListener('resize', invalidate);
@@ -2051,23 +2127,44 @@ const WT_UI = (function () {
       '@keyframes wt-bounce1{0%,100%{transform:translateY(0)}50%{transform:translateY(-3px)}}',
       '@keyframes wt-bounce2{0%,100%{transform:translateY(-3px)}50%{transform:translateY(0)}}',
       '@keyframes wt-bounce3{0%,100%{transform:translateY(-1.5px)}50%{transform:translateY(-4.5px)}}',
-      '.wt-spin{animation:wt-spin 1.2s steps(29) infinite;transform-origin:50% 50%}',
-      '.wt-orbit{animation:wt-orbit 2.2s steps(53) infinite;transform-origin:50% 50%}',
-      '.wt-pulse{animation:wt-pulse 1.5s ease-in-out infinite}',
-      '.wt-b1{animation:wt-bounce1 0.6s ease-in-out infinite}',
-      '.wt-b2{animation:wt-bounce2 0.6s ease-in-out infinite 0.15s}',
-      '.wt-b3{animation:wt-bounce3 0.6s ease-in-out infinite 0.3s}',
-      '.wt-ptrack{animation:wt-pulse 2s ease-in-out infinite}',
-      '.wt-otrack{animation:wt-orbit 4s linear infinite;transform-origin:50% 50%}',
+      '[data-wt-ring] .wt-spin,[data-wt-ring-overlay] .wt-spin,[data-wt-anim-preview] .wt-spin{animation:wt-spin 1.2s steps(29) infinite;transform-origin:50% 50%}',
+      '[data-wt-ring] .wt-orbit,[data-wt-ring-overlay] .wt-orbit,[data-wt-anim-preview] .wt-orbit{animation:wt-orbit 2.2s steps(53) infinite;transform-origin:50% 50%}',
+      '[data-wt-ring] .wt-pulse,[data-wt-ring-overlay] .wt-pulse,[data-wt-anim-preview] .wt-pulse{animation:wt-pulse 1.5s ease-in-out infinite}',
+      '[data-wt-ring] .wt-b1,[data-wt-anim-preview] .wt-b1{animation:wt-bounce1 0.6s ease-in-out infinite}',
+      '[data-wt-ring] .wt-b2,[data-wt-anim-preview] .wt-b2{animation:wt-bounce2 0.6s ease-in-out infinite 0.15s}',
+      '[data-wt-ring] .wt-b3,[data-wt-anim-preview] .wt-b3{animation:wt-bounce3 0.6s ease-in-out infinite 0.3s}',
+      '[data-wt-ring] .wt-ptrack,[data-wt-ring-overlay] .wt-ptrack,[data-wt-anim-preview] .wt-ptrack,[data-wt-send-ring-layer] .wt-ptrack{animation:wt-pulse 2s ease-in-out infinite}',
+      '[data-wt-ring] .wt-otrack,[data-wt-ring-overlay] .wt-otrack,[data-wt-anim-preview] .wt-otrack,[data-wt-send-ring-layer] .wt-otrack{animation:wt-orbit 4s linear infinite;transform-origin:50% 50%}',
       '[data-wt-ring] svg,',
       '[data-wt-ring-overlay] svg{display:block;overflow:visible}',
+      '[data-wt-ring],',
+      '[data-wt-ring-overlay],',
+      '[data-wt-anim-preview="waiting"],',
+      '[data-wt-send-ring-layer]{transition:color 600ms ease}',
+      '[data-wt-ring] circle[data-wt-arc="1"],',
+      '[data-wt-ring-overlay] circle[data-wt-arc="1"],',
+      '[data-wt-anim-preview="waiting"] circle[data-wt-arc="1"],',
+      '[data-wt-send-ring-layer] circle[data-wt-arc="1"]{stroke:currentColor}',
       '[data-wt-ring] circle,',
       '[data-wt-ring-overlay] circle{transition: stroke 600ms ease}',
       '[data-wt-chip] [data-wt-dismiss]:hover{color:var(--ui-text-primary)}',
       '@media (prefers-reduced-motion: reduce){',
+      '  [data-wt-ring],',
+      '  [data-wt-ring-overlay],',
+      '  [data-wt-anim-preview="waiting"],',
+      '  [data-wt-send-ring-layer],',
       '  [data-wt-ring] circle,',
       '  [data-wt-ring-overlay] circle{transition:none!important}',
-      '  .wt-ring-march{animation:none!important}',
+      '  [data-wt-ring] .wt-ring-march,[data-wt-ring-overlay] .wt-ring-march,[data-wt-anim-preview] .wt-ring-march,',
+      '  [data-wt-ring] .wt-march,[data-wt-ring-overlay] .wt-march,[data-wt-anim-preview] .wt-march,',
+      '  [data-wt-ring] .wt-spin,[data-wt-ring-overlay] .wt-spin,[data-wt-anim-preview] .wt-spin,',
+      '  [data-wt-ring] .wt-orbit,[data-wt-ring-overlay] .wt-orbit,[data-wt-anim-preview] .wt-orbit,',
+      '  [data-wt-ring] .wt-pulse,[data-wt-ring-overlay] .wt-pulse,[data-wt-anim-preview] .wt-pulse,',
+      '  [data-wt-ring] .wt-b1,[data-wt-anim-preview] .wt-b1,',
+      '  [data-wt-ring] .wt-b2,[data-wt-anim-preview] .wt-b2,',
+      '  [data-wt-ring] .wt-b3,[data-wt-anim-preview] .wt-b3,',
+      '  [data-wt-ring] .wt-ptrack,[data-wt-ring-overlay] .wt-ptrack,[data-wt-anim-preview] .wt-ptrack,[data-wt-send-ring-layer] .wt-ptrack,',
+      '  [data-wt-ring] .wt-otrack,[data-wt-ring-overlay] .wt-otrack,[data-wt-anim-preview] .wt-otrack,[data-wt-send-ring-layer] .wt-otrack{animation:none!important}',
       '}'
     ].join('\n');
 

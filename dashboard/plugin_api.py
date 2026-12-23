@@ -36,12 +36,15 @@ def _load_effective_config() -> dict:
     """The merged effective config for the active Hermes home.
 
     `hermes_cli.config` is the documented import for plugin backends (see the
-    Desktop plugin SDK's backend section); `load_config()` merges defaults,
-    so `agent.clarify_timeout` is present (90) even when unset in the file.
+    Desktop plugin SDK's backend section). Prefer `load_config_readonly()` when
+    available to avoid a defensive deepcopy on this strictly read-only route,
+    falling back to `load_config()`. Both merge defaults so
+    `agent.clarify_timeout` is present (90) even when unset in the file.
     """
-    from hermes_cli.config import load_config
+    import hermes_cli.config as hermes_config
 
-    return load_config() or {}
+    loader = getattr(hermes_config, "load_config_readonly", None) or hermes_config.load_config
+    return loader() or {}
 
 
 def resolve_clarify_timeout_from_config(cfg) -> int:
@@ -63,6 +66,8 @@ def resolve_clarify_timeout_from_config(cfg) -> int:
         raw = agent_section.get("clarify_timeout")
     if raw is None:
         raw = CORE_DEFAULT_SEC
+    if isinstance(raw, bool):
+        return CORE_DEFAULT_SEC
     try:
         value = int(raw)
     except (TypeError, ValueError):

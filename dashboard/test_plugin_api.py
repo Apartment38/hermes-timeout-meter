@@ -24,6 +24,15 @@ class ResolveClarifyTimeoutTests(unittest.TestCase):
     def test_non_numeric_falls_back_to_core_default(self):
         cfg = {"agent": {"clarify_timeout": "later"}}
         self.assertEqual(plugin_api.resolve_clarify_timeout_from_config(cfg), 90)
+        self.assertEqual(
+            plugin_api.resolve_clarify_timeout_from_config({"agent": {"clarify_timeout": ""}}), 90
+        )
+        self.assertEqual(
+            plugin_api.resolve_clarify_timeout_from_config({"agent": {"clarify_timeout": False}}), 90
+        )
+        self.assertEqual(
+            plugin_api.resolve_clarify_timeout_from_config({"agent": {"clarify_timeout": True}}), 90
+        )
 
     def test_non_positive_is_unlimited_zero(self):
         self.assertEqual(

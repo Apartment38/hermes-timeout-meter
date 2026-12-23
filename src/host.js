@@ -208,6 +208,8 @@ const WT_HOST = (() => {
     let idleDismissed = false;
     let idleStartedAt = null;
     let styleEl = null;
+    let focusOff = null;
+    let clarifyReqSeq = 0;
     const waits = new Map();
     const eventOffs = [];
     const mounts = new Map();
@@ -354,13 +356,14 @@ const WT_HOST = (() => {
       if (wait.kind === 'idle') {
         color = settings.idleColor || 'accent';
         sendColor = settings.idleColor || 'accent';
-      } else if (fraction == null) {
+      } else if (wait.kind === 'busy') {
         color = settings.workingColor || 'accent';
         sendColor = settings.workingColor || 'accent';
       } else if (isFn(core.slotColor)) {
+        const bandFrac = fraction == null ? 1 : fraction;
         try {
-          color = core.slotColor(settings.slots, fraction);
-          sendColor = core.slotColor(settings.sendSlots || settings.slots, fraction);
+          color = core.slotColor(settings.slots, bandFrac);
+          sendColor = core.slotColor(settings.sendSlots || settings.slots, bandFrac);
         } catch (err) {
           color = 'accent';
           sendColor = 'accent';
@@ -397,7 +400,7 @@ const WT_HOST = (() => {
       if (best) return best;
       if (generic && (!focus || generic.sessionId === focus)) return generic;
       const s = settings || readState().settings || DEFAULT_SETTINGS;
-      if (s.enabled && s.idleAnim && s.idleAnim !== 'none' && !idleDismissed) {
+      if (s.enabled && s.chatChip && s.idleAnim && s.idleAnim !== 'none' && !idleDismissed) {
         if (idleStartedAt == null) idleStartedAt = now();
         return {
           promptId: '__idle__',
@@ -428,7 +431,7 @@ const WT_HOST = (() => {
         lastFocused = focus;
         if (generic && generic.sessionId !== focus) generic = null;
         if (pollDismissed && pollDismissed.sessionId !== focus) pollDismissed = null;
-        if (preview && preview.sessionId !== focus) preview = null;
+        if (preview && preview.sessionId && preview.sessionId !== focus) preview = null;
         idleDismissed = false;
         idleStartedAt = null;
       }
@@ -471,7 +474,9 @@ const WT_HOST = (() => {
         clarifyStatus: current.clarifyStatus || null,
       };
       if (current.wait !== next.wait || current.model !== next.model) store.set(next);
-      const shouldTick = !!wait && (activeSettings.enabled !== false || wait.source === 'preview');
+      const anyPlacement = activeSettings.enabled !== false &&
+        (activeSettings.chatChip !== false || activeSettings.sendRing !== false);
+      const shouldTick = !!wait && (anyPlacement || wait.source === 'preview');
       ensureTicker(shouldTick);
       return next;
     }
@@ -589,6 +594,20 @@ const WT_HOST = (() => {
       });
     }
 
+    function bindFocus() {
+      try {
+        const src = (host && host.state && host.state.focusedSessionId) || null;
+        if (src && isFn(src.subscribe)) {
+          const off = src.subscribe(() => {
+            if (!disposed) publish();
+          });
+          if (isFn(off)) focusOff = off;
+        }
+      } catch (err) {
+        focusOff = null;
+      }
+    }
+
     function hasFocusedEventWait(focus) {
       let found = false;
       waits.forEach((w) => {
@@ -607,10 +626,9 @@ const WT_HOST = (() => {
       // A poll-derived wait must not suppress the next poll, or a gate would never
       // notice that it had been answered.
       if (hasFocusedEventWait(focus)) {
-        if (generic && generic.sessionId === focus) {
-          generic = null;
-          publish();
-        }
+        const hadGeneric = !!(generic && generic.sessionId === focus);
+        if (hadGeneric) generic = null;
+        if (hadGeneric || focus !== lastFocused || !readState().wait) publish();
         return Promise.resolve(null);
       }
       let req = null;
@@ -853,6 +871,8 @@ const WT_HOST = (() => {
 
     function normalizeClarifyTimeout(value) {
       if (isFn(core.normalizeTimeoutSec)) return core.normalizeTimeoutSec(value);
+      if (value === null || value === undefined || typeof value === 'boolean') return null;
+      if (typeof value === 'string' && value.trim() === '') return null;
       const n = Number(value);
       if (!Number.isFinite(n)) return null;
       if (n <= 0) return 0;
@@ -891,6 +911,8 @@ const WT_HOST = (() => {
 
     function refreshClarifyTimeout() {
       if (disposed) return Promise.resolve(null);
+      const reqId = ++clarifyReqSeq;
+      const stale = () => disposed || reqId !== clarifyReqSeq;
       // Preferred source: this plugin's own backend route
       // (dashboard/plugin_api.py, GET /clarify-timeout) — the only door that
       // serves the real value on stock Desktop, whose canonical owner
@@ -907,7 +929,7 @@ const WT_HOST = (() => {
         }
         return Promise.resolve(req)
           .then((res) => {
-            if (disposed || !res || res.error) return null;
+            if (stale() || !res || res.error) return null;
             const raw = res.value;
             if (raw === null || raw === undefined || raw === '') return null;
             const n = normalizeClarifyTimeout(raw);
@@ -922,7 +944,7 @@ const WT_HOST = (() => {
         const fromFull = () => Promise.resolve()
           .then(() => host.request('config.get', { key: 'full' }))
           .then((full) => {
-            if (disposed) return null;
+            if (stale()) return null;
             const n = extractClarifyTimeout(full && full.config);
             if (n === null) return null;
             commitClarifyTimeout(n, readState().clarifyStatus);
@@ -937,7 +959,7 @@ const WT_HOST = (() => {
         }
         return Promise.resolve(first)
           .then((res) => {
-            if (disposed) return null;
+            if (stale()) return null;
             const raw = res && res.value;
             const n = raw === null || raw === undefined || raw === '' ? null : normalizeClarifyTimeout(raw);
             if (n !== null) {
@@ -949,7 +971,7 @@ const WT_HOST = (() => {
           .catch(() => fromFull());
       };
       return fromBackend().then((n) => {
-        if (n !== null || disposed) return n;
+        if (n !== null || stale()) return n;
         return fromConfigRpc();
       });
     }
@@ -1109,6 +1131,7 @@ const WT_HOST = (() => {
       started = true;
       mountStyle();
       bindEvents();
+      bindFocus();
       registerSettings();
       registerCommands();
       reconcile();
@@ -1136,6 +1159,14 @@ const WT_HOST = (() => {
         } catch (err) {
           /* ignore */
         }
+      }
+      if (focusOff) {
+        try {
+          focusOff();
+        } catch (err) {
+          /* ignore */
+        }
+        focusOff = null;
       }
       Array.from(mounts.keys()).forEach(unmount);
       if (settingsPageDisposer) {

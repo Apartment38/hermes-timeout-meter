@@ -143,6 +143,8 @@ const WT_CORE = (() => {
    * becomes 0. Anything non-numeric -> null (caller decides the fallback).
    */
   function normalizeTimeoutSec(value) {
+    if (value === null || value === undefined || typeof value === 'boolean') return null;
+    if (typeof value === 'string' && value.trim() === '') return null;
     var n = Number(value);
     if (!Number.isFinite(n)) return null;
     if (n <= 0) return 0;
@@ -256,7 +258,7 @@ const WT_CORE = (() => {
         // Dash begins at the circle's path start; rotate(-90) puts that at 12 o'clock,
         // and circle paths run clockwise, so the arc grows clockwise from the top.
         out.push(
-          '<circle cx="' + cx + '" cy="' + cx + '" r="' + rr + '" fill="none" stroke="' + color +
+          '<circle data-wt-arc="1" cx="' + cx + '" cy="' + cx + '" r="' + rr + '" fill="none" stroke="' + color +
             '" stroke-width="' + sw + '" stroke-linecap="round" transform="rotate(-90 ' + cx + ' ' + cx +
             ')" stroke-dasharray="' + num(arc) + ' ' + num(Math.max(0, circ - arc)) +
             '" stroke-dashoffset="0"/>'
@@ -694,7 +696,8 @@ const WT_CORE = (() => {
       const dash = circ * INDETERMINATE_DASH_SHARE;
       if (animate && !hasPhase) {
         out.push(
-          '<style>.wt-march{animation:wt-march ' + INDETERMINATE_SECONDS +
+          '<style>@keyframes wt-march{from{stroke-dashoffset:0}to{stroke-dashoffset:' +
+            num(-circ) + '}}.wt-march{animation:wt-march ' + INDETERMINATE_SECONDS +
             ' linear infinite}</style>'
         );
       }
@@ -717,7 +720,8 @@ const WT_CORE = (() => {
       const arcDash = circ * 0.75;
       if (animate && !hasPhase) {
         out.push(
-          '<style>.wt-spin{animation:wt-spin 1.2s steps(29) infinite}</style>'
+          '<style>@keyframes wt-spin{from{stroke-dashoffset:0}to{stroke-dashoffset:' +
+            num(-circ) + '}}.wt-spin{animation:wt-spin 1.2s steps(29) infinite}</style>'
         );
       }
       out.push(
@@ -734,7 +738,8 @@ const WT_CORE = (() => {
       const gapLen = (circ - dotLen * dotCount) / dotCount;
       if (animate && !hasPhase) {
         out.push(
-          '<style>.wt-orbit{animation:wt-orbit 2.2s steps(53) infinite}</style>'
+          '<style>@keyframes wt-orbit{from{stroke-dashoffset:0}to{stroke-dashoffset:' +
+            num(-circ) + '}}.wt-orbit{animation:wt-orbit 2.2s steps(53) infinite}</style>'
         );
       }
       out.push(
@@ -844,11 +849,12 @@ const WT_CORE = (() => {
     if (anim === 'pulse-track') {
       if (animate && !hasPhase) {
         out.push(
-          '<style>.wt-ptrack{animation:wt-pulse 2s ease-in-out infinite}</style>'
+          '<style>@keyframes wt-pulse{0%,100%{opacity:0.25}50%{opacity:1}}.wt-ptrack{animation:wt-pulse 2s ease-in-out infinite}</style>'
         );
       }
+      const pulseMod = ((nowMs % 2000) + 2000) % 2000;
       const pulsePhase = hasPhase
-        ? 0.25 + 0.75 * (1 - Math.cos(((nowMs % 2000) / 2000) * 2 * Math.PI)) / 2
+        ? 0.25 + 0.75 * (1 - Math.cos((pulseMod / 2000) * 2 * Math.PI)) / 2
         : 0.25;
       out.push(
         '<circle' + (hasPhase ? '' : ' class="wt-ptrack"') + ' cx="' + cx + '" cy="' + cx + '" r="' + rr +
@@ -860,10 +866,11 @@ const WT_CORE = (() => {
       const dotCount = 8;
       const dotLen = circ * 0.04;
       const gapLen = (circ - dotLen * dotCount) / dotCount;
-      const orbitPhase = hasPhase ? ((nowMs % 4000) / 4000) : 0;
+      const orbitPhase = hasPhase ? ((((nowMs % 4000) + 4000) % 4000) / 4000) : 0;
       if (animate && !hasPhase) {
         out.push(
-          '<style>.wt-otrack{animation:wt-orbit 4s linear infinite}</style>'
+          '<style>@keyframes wt-orbit{from{stroke-dashoffset:0}to{stroke-dashoffset:' +
+            num(-circ) + '}}.wt-otrack{animation:wt-orbit 4s linear infinite}</style>'
         );
       }
       out.push(
@@ -886,7 +893,7 @@ const WT_CORE = (() => {
       const arc = (circ * sweep) / 360;
       if (arc > 0.01) {
         out.push(
-          '<circle cx="' + cx + '" cy="' + cx + '" r="' + rr + '" fill="none" stroke="' + color +
+          '<circle data-wt-arc="1" cx="' + cx + '" cy="' + cx + '" r="' + rr + '" fill="none" stroke="' + color +
             '" stroke-width="' + sw + '" stroke-linecap="round" transform="rotate(-90 ' + cx + ' ' + cx +
             ')" stroke-dasharray="' + num(arc) + ' ' + num(Math.max(0, circ - arc)) +
             '" stroke-dashoffset="0"/>'

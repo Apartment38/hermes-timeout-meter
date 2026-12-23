@@ -48,9 +48,18 @@ export function jsx(type, props, key) {
 export const Fragment = Symbol.for('react.fragment');
 
 // The bundle imports `host` from the SDK for gateway RPC and the focused-session
-// atom. Tests set `__hostStub` before importing the bundle.
+// atom. Tests set `__wtFocused` / `__wtFocusSubs` / `__wtRequest` before importing.
 export const host = {
-  state: { focusedSessionId: { get: () => globalThis.__wtFocused ?? null } },
+  state: {
+    focusedSessionId: {
+      get: () => globalThis.__wtFocused ?? null,
+      subscribe: (fn) => {
+        if (!globalThis.__wtFocusSubs) globalThis.__wtFocusSubs = new Set();
+        globalThis.__wtFocusSubs.add(fn);
+        return () => globalThis.__wtFocusSubs && globalThis.__wtFocusSubs.delete(fn);
+      },
+    },
+  },
   request: (method, params) => (globalThis.__wtRequest ? globalThis.__wtRequest(method, params) : Promise.resolve({})),
   onEvent: () => () => {},
 };

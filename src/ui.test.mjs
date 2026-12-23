@@ -1118,15 +1118,19 @@ test('ChatChip: animates waiting track animations (pulse-track / orbit-track) wi
   assert.match(html, /data-now="set"/, 'ChatChip must phase-drive waiting track animations');
 });
 
-test('STYLE: march keyframes, stroke transition, reduced-motion, no core data-slot selectors', () => {
+test('STYLE: march keyframes, stroke transition, reduced-motion, scoped selectors, no core data-slot selectors', () => {
   const ui = makeUI();
   const style = ui.STYLE();
   assert.equal(style.type, 'style');
   const css = style.props.dangerouslySetInnerHTML.__html;
   assert.ok(css.indexOf('@keyframes wt-march') !== -1, 'keyframe name present');
   assert.ok(css.indexOf('transition: stroke 600ms ease') !== -1, 'stroke transition present');
+  assert.ok(css.indexOf('transition:color 600ms ease') !== -1, 'persistent wrapper color transition present');
+  assert.ok(css.indexOf('circle[data-wt-arc="1"]{stroke:currentColor}') !== -1, 'arc inherits smooth currentColor');
   assert.equal(css.indexOf('data-slot'), -1, 'no core app markup selectors (catalog rule 8)');
+  assert.equal(/^\.wt-/m.test(css), false, 'no unscoped global .wt-* class selectors');
   assert.match(css, /prefers-reduced-motion/);
+  assert.ok(css.indexOf('.wt-spin') !== -1 && css.indexOf('.wt-otrack') !== -1, 'reduced-motion covers all animation classes');
 });
 
 test('SendRing: measures the submit button, paints a ring anchored to itself, cleans up', () => {
@@ -1187,7 +1191,7 @@ test('SendRing: measures the submit button, paints a ring anchored to itself, cl
     });
     assert.ok(tree);
     assert.equal(typeof effectRun, 'function', 'effect mounted');
-    assert.equal(observed, anchor, 'ResizeObserver watches the anchor');
+    assert.equal(observed, anchor.parentElement, 'ResizeObserver watches the composer actions row (parentElement)');
     assert.equal(scheduled !== null, true, 'rAF loop started');
 
     // First tick measures and paints: size = button height + 6.
@@ -1234,6 +1238,14 @@ test('SendRing: measures the submit button, paints a ring anchored to itself, cl
     scheduled(2000);
     assert.equal(overlay.style.opacity, '0');
     assert.equal(overlay.innerHTML, '');
+
+    // Button returns with the exact same SVG (e.g. expired wait or slow countdown):
+    // hide() must have reset lastSvg so the ring repaints instead of staying blank.
+    refs[0].current = portalAnchor;
+    scheduled(2300);
+    assert.equal(overlay.style.opacity, '1');
+    assert.ok(overlay.innerHTML.indexOf('<svg') === 0, 'ring repaints after transient button miss');
+    assert.equal(overlay.style.color, 'var(--ui-red)', 'persistent overlay tracks resolved ring color');
 
     cleanup();
     assert.equal(observed, null, 'ResizeObserver disconnected');
@@ -1293,6 +1305,89 @@ test('SendRing: measures the submit button, paints a ring anchored to itself, cl
   } finally {
     if (prevWindow === undefined) delete globalThis.window; else globalThis.window = prevWindow;
     if (prevDocument === undefined) delete globalThis.document; else globalThis.document = prevDocument;
+  }
+});
+
+test('ChatChip: unlimited wait uses marching ring and waiting color, not workingAnim/workingColor', () => {
+  const ui = makeUI();
+  const tree = ui.ChatChip({
+    model: {
+      kind: 'approval',
+      title: 'Approval needed',
+      detail: 'rm -rf dist',
+      time: 'waiting 0:12',
+      fraction: null,
+      tone: 'ok',
+      color: 'green',
+      workingAnim: 'orb-flare',
+      workingColor: '#ff00ff'
+    }
+  });
+  const ring = findAll(tree, (n) => isElement(n) && n.props['data-wt-ring'] === true)[0];
+  const html = ring.props.dangerouslySetInnerHTML.__html;
+  assert.equal(html.indexOf('data-anim="orb-flare"'), -1, 'unlimited approval does not render workingAnim');
+  assert.ok(html.indexOf('var(--ui-green)') !== -1, 'unlimited approval uses waiting color, not workingColor');
+  assert.equal(ring.props.style.color, 'var(--ui-green)');
+});
+
+test('prefers-reduced-motion freezes phase-driven working and waiting track animations', () => {
+  const prevWin = globalThis.window;
+  let capturedWorking = null;
+  let capturedWaiting = null;
+  const ui = makeUI({
+    CORE: Object.assign({}, CORE, {
+      workingSvg(opts) {
+        capturedWorking = opts;
+        return '<svg data-kind="working"></svg>';
+      },
+      waitingSvg(opts) {
+        capturedWaiting = opts;
+        return '<svg data-kind="waiting"></svg>';
+      }
+    })
+  });
+  globalThis.window = {
+    matchMedia: (q) => ({ matches: q === '(prefers-reduced-motion: reduce)' })
+  };
+  try {
+    ui.ChatChip({
+      model: { kind: 'busy', title: 'Working', time: '0:05', fraction: null, workingAnim: 'spinner', workingColor: 'accent' }
+    });
+    assert.equal(capturedWorking.phase, 0, 'working phase frozen at 0 under reduced motion');
+    assert.equal(capturedWorking.animate, false, 'working animate disabled under reduced motion');
+
+    ui.ChatChip({
+      model: { kind: 'clarify', title: 'Waiting on you', time: '1:00', fraction: 0.5, color: 'yellow', waitingAnim: 'pulse-track' }
+    });
+    assert.equal(capturedWaiting.nowMs, null, 'waiting track clock disabled under reduced motion');
+    assert.equal(capturedWaiting.animate, false, 'waiting track animate disabled under reduced motion');
+  } finally {
+    if (prevWin === undefined) delete globalThis.window;
+    else globalThis.window = prevWin;
+  }
+});
+
+test('SendRingPreview and AnimPreview pause their intervals when paused', () => {
+  let effectFn = null;
+  const ui = makeUI({
+    useRef(initial) { return { current: initial === undefined ? null : initial }; },
+    useEffect(fn) { effectFn = fn; }
+  });
+  const savedDoc = globalThis.document;
+  const savedSetInterval = globalThis.setInterval;
+  let startedIntervals = 0;
+  try {
+    globalThis.document = {};
+    globalThis.setInterval = () => { startedIntervals += 1; return 1; };
+
+    ui.SendRingPreview({ slots: ['accent', 'green', 'yellow', 'red'], paused: true });
+    effectFn();
+    ui.AnimPreview({ kind: 'idle', anim: 'none', slots: ['accent', 'green', 'yellow', 'red'], paused: true });
+    effectFn();
+    assert.equal(startedIntervals, 0, 'paused previews must not start intervals');
+  } finally {
+    globalThis.document = savedDoc;
+    globalThis.setInterval = savedSetInterval;
   }
 });
 
